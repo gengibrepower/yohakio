@@ -21,11 +21,12 @@ O erro do BairdWire foi decidir muita coisa no início. Aqui, **só se decide o 
 - `docs/dominio.json`: o estado de cada área (quem escreve o quê). `docs/dominio.md` explica, e `docs/dividas.md` lista o que o autor ainda deve aprender.
 - `docs/migracoes-zig.md`: o registro de cada migração de versão do Zig (ADR 0003).
 - `docs/KICKOFF.md`: o modelo da sessão de escopo.
+- `docs/escopo.md`: só o próximo marco e o critério de pronto.
 
 ## Stack
 
 - **Zig:** a estável fixada em `.zig-version`, nunca o master (ADR 0003). Ferramentas pelo `mise`.
-- **Bibliotecas do sistema:** `libEGL`, `libgbm`, `libOpenGL` (ADR 0008) e FreeType (ADR 0009). Sem `libwayland`.
+- **Bibliotecas do sistema:** `libEGL`, `libgbm`, `libOpenGL` (ADR 0008) e `libfreetype` (ADR 0009). Sem `libwayland`.
 
 ## Convenções de código
 
