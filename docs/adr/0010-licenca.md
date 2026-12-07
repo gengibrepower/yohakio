@@ -2,6 +2,7 @@
 
 **Status:** aceito
 **Data:** 2026-12-07
+**Revisado pelo ADR 0011:** os arquivos de terceiros em `protocol/` mantêm a própria licença.
 
 ## Contexto
 

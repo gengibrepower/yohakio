@@ -12,3 +12,4 @@
 | [0008](0008-renderizador-opengl.md) | Renderizador em OpenGL 4.6 Core via EGL e GBM |
 | [0009](0009-wayland-sem-libwayland-e-freetype.md) | Janela no protocolo Wayland sem libwayland e fontes pelo FreeType |
 | [0010](0010-licenca.md) | Licença: AGPLv3-or-later |
+| [0011](0011-scanner-e-xmls-do-protocolo.md) | Scanner do protocolo em src/scanner/ e XMLs copiados no repositório |
