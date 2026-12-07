@@ -11,7 +11,7 @@ O idioma do Zig, e o padrão do `zig init`, é o bloco `test` no mesmo arquivo d
 ## Opções consideradas
 
 - **Só no mesmo arquivo:** idiomático e enxerga o privado, mas o assistente não consegue escrever testes em área `aprendendo` sem um hook que entenda blocos `test`, o que é frágil.
-- **Só em `*_test.zig`:**  "attribution": { "commit": "", "pr": "" }, funciona com o hook, mas só enxerga o que é `pub` e tira do autor os testes do interno.
+- **Só em `*_test.zig`:** funciona com o hook, mas só enxerga o que é `pub` e tira do autor os testes do interno.
 - **Híbrido.**
 
 ## Decisão
