@@ -22,7 +22,7 @@ O renderizador usa **OpenGL 4.6 Core**, com o contexto criado pelo **EGL na plat
 
 - **DSA** (*direct state access*) em todo o código: os objetos são alterados pelo nome, sem depender do que está ligado no estado global.
 - **Debug output** ligada nos builds de debug, com uma função de callback que loga o erro do driver.
-- As dependências do sistema são `libEGL`, `libgbm` e `libOpenGL`, a biblioteca do GLVND sem GLX, e não a `libGL`, que puxa o GLX (Mesa ou driver da NVIDIA, 495 ou mais novo, para o GBM).
+- As dependências do sistema são `libEGL`, `libgbm` e `libOpenGL`, a biblioteca do GLVND sem GLX, e não a `libGL`, que puxa o GLX. O GBM pede Mesa ou o driver da NVIDIA 495 ou mais novo.
 
 Não há pergunta aberta sobre o Vulkan: nenhum gatilho de produto pede a troca. Estudar Vulkan, se o autor quiser, é aprendizado, e não decisão do Yohakio.
 

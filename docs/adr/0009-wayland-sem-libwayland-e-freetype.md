@@ -14,7 +14,7 @@ O protocolo Wayland é pequeno: mensagens binárias num socket Unix, descritas e
 - **`libwayland-client` e uma lib de fontes:** o caminho mais curto, e o EGL na plataforma Wayland funciona direto. Mas o protocolo fica escondido, que é justamente o que a visão quer aprender.
 - **Tudo do zero:** o protocolo e também o parser TTF e o rasterizador. Atrasaria o marco em meses por causa das fontes.
 - **Wayland do zero e fontes por lib.** Na lib, há duas opções:
-  - **`stb_truetype`:** um header só e uma API mínima, mas o próprio autor avisa que ele não confere limites contra fontes maliciosas, e não tem hinting.
+  - **`stb_truetype`:** um header só e uma API mínima, mas o autor do `stb` avisa que ele não confere limites contra fontes maliciosas, e não tem hinting.
   - **FreeType:** fuzzado de forma contínua (OSS-Fuzz), com hinting, mas com uma API grande e uma dependência dinâmica do sistema.
 
 ## Decisão
