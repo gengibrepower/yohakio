@@ -25,6 +25,7 @@ O erro do BairdWire foi decidir muita coisa no início. Aqui, **só se decide o 
 ## Stack
 
 - **Zig:** a estável fixada em `.zig-version`, nunca o master (ADR 0003). Ferramentas pelo `mise`.
+- **Bibliotecas do sistema:** `libEGL`, `libgbm`, `libOpenGL` (ADR 0008) e FreeType (ADR 0009). Sem `libwayland`.
 
 ## Convenções de código
 
