@@ -5,7 +5,7 @@
 
 ## Contexto
 
-A fase 1 abre uma janela e desenha texto de um `.ttf`. A visão pede a janela "direto no protocolo Wayland", o mesmo que um compositor usa, e as fontes entram na lista de dados externos da seção de segurança. Falta decidir até onde vai o "do zero" nas duas pontas.
+A fase 1 abre uma janela e desenha texto de um `.ttf`. A visão (nota do vault `Yohakio/projeto-app-de-notas-em-zig.md`) pede a janela "direto no protocolo Wayland", o mesmo que um compositor usa, e a seção de segurança dela trata o `.ttf` como dado externo, que pode ter sido construído para atacar o app. Falta decidir até onde vai o "do zero" nas duas pontas.
 
 O protocolo Wayland é pequeno: mensagens binárias num socket Unix, descritas em XML. Já um rasterizador de fontes com qualidade (hinting, antialiasing) é um projeto à parte.
 
@@ -23,11 +23,11 @@ O protocolo Wayland é pequeno: mensagens binárias num socket Unix, descritas e
 
 **Fontes pelo FreeType**, a lib do sistema, só para carregar a fonte e rasterizar os glifos. O atlas, o layout das linhas e o desenho são do Yohakio. Se um dia vier um rasterizador próprio, ele troca só essa ponta.
 
-O leitor de mensagens do Wayland segue a regra do parser que nunca confia em tamanho vindo da entrada.
+O leitor de mensagens do Wayland nunca confia em tamanho vindo da entrada: todo tamanho, contagem ou deslocamento lido do socket é conferido contra os bytes realmente recebidos antes de ser usado, e uma mensagem que não fecha a conta é um erro, nunca um pânico.
 
 ## Consequências
 
 - O protocolo que um compositor usa fica visível e é aprendido por inteiro, e os bindings saem do XML, sem nada escrito à mão interface por interface.
 - O `.ttf` passa por uma lib fuzzada, e o texto fica nítido nos tamanhos pequenos.
 - Ficam como perguntas abertas, porque não travam o marco 1: o shaping (HarfBuzz) e o texto fora do Latin; o mapa de teclado (`xkbcommon` ou próprio), com o gatilho no input de teclado da fase 2; HiDPI e escala fracionária.
-- Fica mais difícil: sem a libwayland, cada detalhe do protocolo (ordem de eventos, descritores de arquivo, erros do compositor) é responsabilidade do Yohakio, e somado ao caminho dmabuf do ADR 0008 é a parte da fase 1 com mais chance de travar. Se travar, a saída é voltar para a `libwayland-client`, com um ADR que revise este.
+- Fica mais difícil: sem a libwayland, cada detalhe do protocolo (ordem de eventos, descritores de arquivo, erros do compositor) é responsabilidade do Yohakio, e somado ao caminho dmabuf do ADR 0008 é a parte da fase 1 com mais chance de travar. Se travar, a saída é voltar para a `libwayland-client`, com um ADR que revise este e também o 0008, porque com a libwayland o EGL volta a poder usar o `wl_egl_window`, e o caminho GBM e dmabuf deixa de ser obrigatório.
