@@ -1,0 +1,8 @@
+{
+  "areaFechada": "src/",
+  "regras": [
+    { "caminho": ".claude/", "estado": "fora-do-objetivo", "adr": "0002" },
+    { "caminho": "build.zig", "estado": "divida", "adr": "0005" },
+    { "caminho": "build.zig.zon", "estado": "divida", "adr": "0005" }
+  ]
+}
