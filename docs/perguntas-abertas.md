@@ -9,3 +9,7 @@ O que ainda não foi decidido e **o gatilho** que obriga a decidir. Enquanto o g
 | ~~P3~~ | ~~Layout do repositório e se `src/` continua sendo a área fechada~~ | **Resolvida em 2026-12-07, no ADR 0002**: layout do `zig init`, com `src/` como área fechada | Se surgir código Zig fora de `src/`, ele ganha uma regra no `dominio.json` ao ser criado. |
 | ~~P4~~ | ~~Estado do `build.zig` e do `build.zig.zon` (livre, `divida` ou `aprendendo`)~~ | **Resolvida no ADR 0005**: `divida` | ADR 0002. Hoje estão fora da área fechada e sem regra, então livres para o assistente. |
 | ~~P5~~ | ~~Onde ficam os testes: blocos `test` no próprio arquivo (padrão do `zig init`) ou `*_test.zig` separados~~ | **Resolvida no ADR 0006**: híbrido | ADR 0002. O hook só libera `*_test.zig` nas áreas `aprendendo` e `em-prova`. |
+| P6 | Shaping (HarfBuzz) e texto fora do Latin (emoji, CJK, ligaduras, marcas combinantes) | Quando uma nota real do vault aparecer errada por falta de shaping | ADR 0009. O marco 1 desenha um glifo por codepoint, o que cobre os acentos do português em NFC. |
+| P7 | Mapa de teclado: `xkbcommon` ou leitor próprio do keymap que o compositor envia | Antes do input de teclado da fase 2 | ADR 0009. O marco 1 não lê teclado. |
+| P8 | HiDPI e escala fracionária (`wp_fractional_scale_v1`) | Quando o texto ficar borrado ou do tamanho errado numa tela do autor | ADR 0009. O marco 1 desenha em escala 1. |
+| P9 | De onde vêm os XMLs do protocolo: pacotes `wayland` e `wayland-protocols` do sistema ou cópia no repositório | Na issue do scanner | ADR 0009. |
