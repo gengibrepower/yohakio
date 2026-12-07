@@ -9,3 +9,4 @@
 | [0005](0005-build-em-divida.md) | Build em dívida |
 | [0006](0006-onde-ficam-os-testes.md) | Onde ficam os testes |
 | [0007](0007-nome.md) | Nome: Yohakio |
+| [0008](0008-renderizador-opengl.md) | Renderizador em OpenGL 4.6 Core via EGL e GBM |
