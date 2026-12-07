@@ -17,9 +17,9 @@ ADRs: 0008 (OpenGL 4.6 Core via EGL e GBM) e 0009 (Wayland sem libwayland e Free
 ### Pronto quando
 
 - [ ] `zig build run -- <arquivo.md>` abre uma janela no compositor do autor, com o título do arquivo.
-- [ ] O texto aparece do início do arquivo, uma linha por linha do `.md`, nas linhas que cabem na janela.
-- [ ] Os acentos do português aparecem certos.
-- [ ] O texto é nítido entre 12 e 16 px, sem glifo cortado, sem borda vazando do atlas e sem piscar ao redimensionar.
+- [ ] O texto aparece do início do arquivo, uma linha por linha do `.md`, nas linhas que cabem na janela. `\n` e `\r\n` contam como fim de linha, e o tab é desenhado como 4 espaços.
+- [ ] Os acentos do português aparecem certos em texto NFC.
+- [ ] O texto é nítido entre 12 e 16 px em escala 1, sem glifo cortado, sem borda vazando do atlas e sem piscar ao redimensionar.
 - [ ] Funciona nas duas máquinas do autor: a Radeon do notebook e a RTX 4060 do PC.
 - [ ] Arquivo inexistente ou que não é UTF-8 válido dá uma mensagem de erro clara, sem crash.
 - [ ] Fechar a janela pelo compositor encerra o app sem leak no `DebugAllocator` e sem erro na debug output do OpenGL.
@@ -30,5 +30,5 @@ ADRs: 0008 (OpenGL 4.6 Core via EGL e GBM) e 0009 (Wayland sem libwayland e Free
 - Quebra de linha: as linhas longas são cortadas na borda da janela.
 - Edição, cursor e input de teclado (P7).
 - Markdown renderizado: o texto aparece cru.
-- Shaping e texto fora do Latin (P6).
+- Shaping, texto fora do Latin e acentos em NFD, com marcas combinantes (P6).
 - HiDPI e escala fracionária (P8).
