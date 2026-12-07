@@ -14,6 +14,8 @@ Só o próximo marco. O que vem depois está no roadmap da nota do vault (`Yohak
 
 ADRs: 0008 (OpenGL 4.6 Core via EGL e GBM) e 0009 (Wayland sem libwayland e FreeType).
 
+Perguntas abertas que o M1 obriga a decidir: P9 (scanner do protocolo) e P10 (origem do `.ttf`).
+
 ### Pronto quando
 
 - [ ] `zig build run -- <arquivo.md>` abre uma janela no compositor do autor, com o título do arquivo.
