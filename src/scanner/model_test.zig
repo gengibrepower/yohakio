@@ -1,65 +1,65 @@
 const std = @import("std");
-const modelo = @import("modelo.zig");
+const model = @import("model.zig");
 
-const Teste = struct {
+const Fixture = struct {
     arena: std.heap.ArenaAllocator,
-    diagnostico: modelo.Diagnostico = .{},
+    diagnostic: model.Diagnostic = .{},
 
-    fn init() Teste {
+    fn init() Fixture {
         return .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
     }
 
-    fn deinit(teste: *Teste) void {
-        teste.arena.deinit();
+    fn deinit(fixture: *Fixture) void {
+        fixture.arena.deinit();
     }
 
-    fn ler(teste: *Teste, texto: []const u8) !modelo.Protocol {
-        return modelo.ler(teste.arena.allocator(), texto, &teste.diagnostico);
+    fn run(fixture: *Fixture, source: []const u8) !model.Protocol {
+        return model.parse(fixture.arena.allocator(), source, &fixture.diagnostic);
     }
 
-    fn falhar(teste: *Teste, texto: []const u8) !void {
-        if (teste.ler(texto)) |_| {
-            return error.TestEsperavaErro;
+    fn fail(fixture: *Fixture, source: []const u8) !void {
+        if (fixture.run(source)) |_| {
+            return error.TestExpectedError;
         } else |_| {}
     }
 };
 
-fn interface(protocolo: modelo.Protocol, nome: []const u8) !modelo.WaylandInterface {
-    for (protocolo.wayland_interface) |i| {
-        if (std.mem.eql(u8, i.name, nome)) return i;
+fn findInterface(protocol: model.Protocol, name: []const u8) !model.WaylandInterface {
+    for (protocol.wayland_interface) |i| {
+        if (std.mem.eql(u8, i.name, name)) return i;
     }
-    return error.TestInterfaceNaoEncontrada;
+    return error.TestInterfaceNotFound;
 }
 
-test "lê o nome do protocolo e de cada interface com a versão, na ordem do arquivo" {
-    var t = Teste.init();
+test "reads the protocol name and each interface with its version, in file order" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
+    const p = try t.run(
         \\<?xml version="1.0" encoding="UTF-8"?>
-        \\<protocol name="teste">
-        \\  <interface name="primeira" version="7"/>
-        \\  <interface name="segunda" version="1">
+        \\<protocol name="test">
+        \\  <interface name="first" version="7"/>
+        \\  <interface name="second" version="1">
         \\  </interface>
         \\</protocol>
     );
-    try std.testing.expectEqualStrings("teste", p.name);
+    try std.testing.expectEqualStrings("test", p.name);
     try std.testing.expectEqual(2, p.wayland_interface.len);
-    try std.testing.expectEqualStrings("primeira", p.wayland_interface[0].name);
+    try std.testing.expectEqualStrings("first", p.wayland_interface[0].name);
     try std.testing.expectEqual(7, p.wayland_interface[0].version);
-    try std.testing.expectEqualStrings("segunda", p.wayland_interface[1].name);
+    try std.testing.expectEqualStrings("second", p.wayland_interface[1].name);
     try std.testing.expectEqual(1, p.wayland_interface[1].version);
 }
 
-test "requests e events intercalados vão para listas separadas, cada uma na ordem do XML" {
-    var t = Teste.init();
+test "interleaved requests and events go to separate lists, each in XML order" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
-        \\  <interface name="superficie" version="7">
+    const p = try t.run(
+        \\<protocol name="test">
+        \\  <interface name="surface" version="7">
         \\    <request name="destroy" type="destructor"/>
         \\    <request name="commit"/>
         \\    <event name="enter"/>
-        \\    <enum name="erro"><entry name="ruim" value="0"/></enum>
+        \\    <enum name="error"><entry name="bad" value="0"/></enum>
         \\    <event name="leave"/>
         \\    <request name="set_buffer_transform" since="2"/>
         \\  </interface>
@@ -76,15 +76,15 @@ test "requests e events intercalados vão para listas separadas, cada uma na ord
     try std.testing.expectEqual(1, i.enums.len);
 }
 
-test "copia o since e usa 1 quando ele falta" {
-    var t = Teste.init();
+test "copies since and defaults it to 1" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="5">
-        \\    <request name="antigo"/>
-        \\    <request name="novo" since="5"/>
-        \\    <event name="evento_novo" since="3"/>
+        \\    <request name="old"/>
+        \\    <request name="new" since="5"/>
+        \\    <event name="new_event" since="3"/>
         \\  </interface>
         \\</protocol>
     );
@@ -94,11 +94,11 @@ test "copia o since e usa 1 quando ele falta" {
     try std.testing.expectEqual(3, i.events[0].since);
 }
 
-test "marca o destrutor e só ele" {
-    var t = Teste.init();
+test "marks the destructor and only it" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="destroy" type="destructor"/>
         \\    <request name="commit"/>
@@ -110,13 +110,13 @@ test "marca o destrutor e só ele" {
     try std.testing.expect(!i.req[1].destructor);
 }
 
-test "lê os 8 tipos de argumento, na ordem" {
-    var t = Teste.init();
+test "reads the 8 argument types, in order" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
-        \\    <request name="tudo">
+        \\    <request name="everything">
         \\      <arg name="i" type="int"/>
         \\      <arg name="u" type="uint"/>
         \\      <arg name="f" type="fixed"/>
@@ -131,20 +131,20 @@ test "lê os 8 tipos de argumento, na ordem" {
         \\</protocol>
     );
     const args = p.wayland_interface[0].req[0].args;
-    const esperado = [_]modelo.ArgTypes{ .int, .uint, .fixed, .string, .object, .new_id, .array, .fd };
-    try std.testing.expectEqual(esperado.len, args.len);
-    for (esperado, args) |tipo, arg| {
-        try std.testing.expectEqual(tipo, arg.type);
+    const expected = [_]model.ArgTypes{ .int, .uint, .fixed, .string, .object, .new_id, .array, .fd };
+    try std.testing.expectEqual(expected.len, args.len);
+    for (expected, args) |arg_type, arg| {
+        try std.testing.expectEqual(arg_type, arg.type);
     }
-    try std.testing.expectEqualStrings("i", args[0].nome);
-    try std.testing.expectEqualStrings("d", args[7].nome);
+    try std.testing.expectEqualStrings("i", args[0].name);
+    try std.testing.expectEqualStrings("d", args[7].name);
 }
 
-test "um tipo de argumento desconhecido é erro" {
-    var t = Teste.init();
+test "an unknown argument type is an error" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
+    try t.fail(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="r"><arg name="x" type="double"/></request>
         \\  </interface>
@@ -152,11 +152,11 @@ test "um tipo de argumento desconhecido é erro" {
     );
 }
 
-test "lê interface e allow-null, e os deixa vazios quando faltam" {
-    var t = Teste.init();
+test "reads interface and allow-null, and leaves them empty when missing" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="attach">
         \\      <arg name="buffer" type="object" interface="b" allow-null="true"/>
@@ -175,11 +175,11 @@ test "lê interface e allow-null, e os deixa vazios quando faltam" {
     try std.testing.expectEqual(null, args[1].arg_enum);
 }
 
-test "o new_id sem interface vira quatro argumentos: uint, string, uint e new_id" {
-    var t = Teste.init();
+test "a new_id without interface becomes four arguments: uint, string, uint and new_id" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="wl_registry" version="1">
         \\    <request name="bind">
         \\      <arg name="name" type="uint"/>
@@ -190,20 +190,20 @@ test "o new_id sem interface vira quatro argumentos: uint, string, uint e new_id
     );
     const args = p.wayland_interface[0].req[0].args;
     try std.testing.expectEqual(4, args.len);
-    try std.testing.expectEqual(modelo.ArgTypes.uint, args[0].type);
-    try std.testing.expectEqual(modelo.ArgTypes.string, args[1].type);
-    try std.testing.expectEqual(modelo.ArgTypes.uint, args[2].type);
-    try std.testing.expectEqual(modelo.ArgTypes.new_id, args[3].type);
-    try std.testing.expectEqualStrings("name", args[0].nome);
-    try std.testing.expectEqualStrings("id", args[3].nome);
+    try std.testing.expectEqual(model.ArgTypes.uint, args[0].type);
+    try std.testing.expectEqual(model.ArgTypes.string, args[1].type);
+    try std.testing.expectEqual(model.ArgTypes.uint, args[2].type);
+    try std.testing.expectEqual(model.ArgTypes.new_id, args[3].type);
+    try std.testing.expectEqualStrings("name", args[0].name);
+    try std.testing.expectEqualStrings("id", args[3].name);
     try std.testing.expectEqual(null, args[3].interface);
 }
 
-test "o new_id com interface continua um argumento só" {
-    var t = Teste.init();
+test "a new_id with interface stays a single argument" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="create_surface">
         \\      <arg name="id" type="new_id" interface="b"/>
@@ -217,11 +217,11 @@ test "o new_id com interface continua um argumento só" {
     try std.testing.expectEqualStrings("b", args[0].interface.?);
 }
 
-test "lê enums com valores decimais e hexadecimais e marca o bitfield" {
-    var t = Teste.init();
+test "reads enums with decimal and hexadecimal values and marks the bitfield" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <enum name="format">
         \\      <entry name="argb8888" value="0"/>
@@ -258,11 +258,11 @@ test "lê enums com valores decimais e hexadecimais e marca o bitfield" {
     try std.testing.expectEqualStrings("90", enums[2].entries[0].name);
 }
 
-test "resolve o enum local pelo nome" {
-    var t = Teste.init();
+test "resolves a local enum by name" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="wl_shm" version="1">
         \\    <request name="create_pool">
         \\      <arg name="format" type="uint" enum="format"/>
@@ -275,38 +275,38 @@ test "resolve o enum local pelo nome" {
     );
     const arg = p.wayland_interface[0].req[0].args[0];
     try std.testing.expectEqualStrings("format", arg.arg_enum_name.?);
-    const e = arg.arg_enum orelse return error.TestEnumNaoResolvido;
+    const e = arg.arg_enum orelse return error.TestEnumNotResolved;
     try std.testing.expectEqual(&p.wayland_interface[0].enums[0], e);
 }
 
-test "resolve interface.enum declarado numa interface mais abaixo no arquivo" {
-    var t = Teste.init();
+test "resolves interface.enum declared in an interface further down the file" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="wl_shm_pool" version="1">
         \\    <request name="create_buffer">
         \\      <arg name="format" type="uint" enum="wl_shm.format"/>
         \\    </request>
         \\  </interface>
         \\  <interface name="wl_shm" version="1">
-        \\    <enum name="outro"><entry name="x" value="0"/></enum>
+        \\    <enum name="other"><entry name="x" value="0"/></enum>
         \\    <enum name="format"><entry name="argb8888" value="0"/></enum>
         \\  </interface>
         \\</protocol>
     );
     const arg = p.wayland_interface[0].req[0].args[0];
     try std.testing.expectEqualStrings("wl_shm.format", arg.arg_enum_name.?);
-    const e = arg.arg_enum orelse return error.TestEnumNaoResolvido;
-    const shm = try interface(p, "wl_shm");
+    const e = arg.arg_enum orelse return error.TestEnumNotResolved;
+    const shm = try findInterface(p, "wl_shm");
     try std.testing.expectEqual(&shm.enums[1], e);
 }
 
-test "resolve o enum também nos argumentos de events" {
-    var t = Teste.init();
+test "resolves enums in event arguments too" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <event name="preferred_buffer_transform">
         \\      <arg name="transform" type="uint" enum="b.transform"/>
@@ -318,42 +318,42 @@ test "resolve o enum também nos argumentos de events" {
         \\</protocol>
     );
     const arg = p.wayland_interface[0].events[0].args[0];
-    const e = arg.arg_enum orelse return error.TestEnumNaoResolvido;
+    const e = arg.arg_enum orelse return error.TestEnumNotResolved;
     try std.testing.expectEqualStrings("transform", e.name);
 }
 
-test "um enum que não existe é erro, com a linha do argumento" {
-    var t = Teste.init();
+test "an enum that does not exist is an error on the argument line" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
+    try t.fail(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="r">
-        \\      <arg name="x" type="uint" enum="b.nao_existe"/>
+        \\      <arg name="x" type="uint" enum="b.missing"/>
         \\    </request>
         \\  </interface>
         \\  <interface name="b" version="1"/>
         \\</protocol>
     );
-    try std.testing.expectEqual(4, t.diagnostico.linha);
+    try std.testing.expectEqual(4, t.diagnostic.line);
 }
 
-test "ignora a declaração xml, comentários, copyright e description" {
-    var t = Teste.init();
+test "skips the xml declaration, comments, copyright and description" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
+    const p = try t.run(
         \\<?xml version="1.0" encoding="UTF-8"?>
-        \\<protocol name="teste">
+        \\<protocol name="test">
         \\  <copyright>
-        \\    Copyright © 2008 Alguém
+        \\    Copyright © 2008 Someone
         \\  </copyright>
-        \\  <!-- um comentário com <tags> dentro -->
+        \\  <!-- a comment with <tags> inside -->
         \\  <interface name="a" version="1">
-        \\    <description summary="resumo">
-        \\      Um texto com várias linhas.
+        \\    <description summary="summary">
+        \\      A text spanning lines.
         \\    </description>
         \\    <request name="r">
-        \\      <description summary="outro resumo"/>
+        \\      <description summary="another summary"/>
         \\    </request>
         \\  </interface>
         \\</protocol>
@@ -363,11 +363,11 @@ test "ignora a declaração xml, comentários, copyright e description" {
     try std.testing.expectEqual(0, p.wayland_interface[0].req[0].args.len);
 }
 
-test "aceita uma tag quebrada em várias linhas" {
-    var t = Teste.init();
+test "accepts a tag split across lines" {
+    var t = Fixture.init();
     defer t.deinit();
-    const p = try t.ler(
-        \\<protocol name="teste">
+    const p = try t.run(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="attach">
         \\      <arg name="buffer" type="object" interface="a" allow-null="true"
@@ -377,51 +377,51 @@ test "aceita uma tag quebrada em várias linhas" {
         \\</protocol>
     );
     const arg = p.wayland_interface[0].req[0].args[0];
-    try std.testing.expectEqualStrings("buffer", arg.nome);
+    try std.testing.expectEqualStrings("buffer", arg.name);
     try std.testing.expect(arg.allow_null);
 }
 
-test "uma tag fechada com o nome errado é erro, com a linha do fechamento" {
-    var t = Teste.init();
+test "a tag closed with the wrong name is an error on the closing line" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
+    try t.fail(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name="r">
         \\  </interface>
         \\</protocol>
     );
-    try std.testing.expectEqual(4, t.diagnostico.linha);
+    try std.testing.expectEqual(4, t.diagnostic.line);
 }
 
-test "um arquivo que termina no meio de uma tag é erro" {
-    var t = Teste.init();
+test "a file that ends inside a tag is an error" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
+    try t.fail(
+        \\<protocol name="test">
         \\  <interface name="a" version="1"
     );
 }
 
-test "um atributo sem aspas é erro, com a linha dele" {
-    var t = Teste.init();
+test "an unquoted attribute is an error on its line" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
+    try t.fail(
+        \\<protocol name="test">
         \\  <interface name="a" version="1">
         \\    <request name=r/>
         \\  </interface>
         \\</protocol>
     );
-    try std.testing.expectEqual(3, t.diagnostico.linha);
+    try std.testing.expectEqual(3, t.diagnostic.line);
 }
 
-test "um número inválido na versão é erro" {
-    var t = Teste.init();
+test "an invalid version number is an error" {
+    var t = Fixture.init();
     defer t.deinit();
-    try t.falhar(
-        \\<protocol name="teste">
-        \\  <interface name="a" version="sete"/>
+    try t.fail(
+        \\<protocol name="test">
+        \\  <interface name="a" version="seven"/>
         \\</protocol>
     );
 }
