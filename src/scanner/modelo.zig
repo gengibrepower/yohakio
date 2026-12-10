@@ -1,13 +1,13 @@
 const std = @import("std");
 
 const ArgTypes = enum {
-    i32,
-    u32,
-    f32,
-    []const u8,
-    u32,
-    u32,
-    []const,
+    int,
+    uint,
+    fixed,
+    string,
+    object,
+    new_id,
+    array,
     fd,
 };
 
@@ -36,7 +36,8 @@ pub const WaylandArg = struct {
     type: ArgTypes,
     interface: ?[]const u8,
     allow_null: bool,
-    arg_enum: ?WaylandEnum,
+    arg_enum_name: ?[]const u8,
+    arg_enum: ?*const WaylandEnum,
 };
 
 pub const WaylandEnum = struct {
