@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const ArgTypes = enum {
+pub const ArgTypes = enum {
     int,
     uint,
     fixed,
