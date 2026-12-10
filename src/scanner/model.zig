@@ -19,12 +19,12 @@ pub const Protocol = struct {
 pub const WaylandInterface = struct {
     name: []const u8,
     version: u32,
-    req: []const Mensagem,
-    events: []const Mensagem,
+    req: []const Message,
+    events: []const Message,
     enums: []const WaylandEnum,
 };
 
-pub const Mensagem = struct {
+pub const Message = struct {
     name: []const u8,
     since: u32,
     destructor: bool,
@@ -32,7 +32,7 @@ pub const Mensagem = struct {
 };
 
 pub const WaylandArg = struct {
-    nome: []const u8,
+    name: []const u8,
     type: ArgTypes,
     interface: ?[]const u8,
     allow_null: bool,
@@ -43,11 +43,22 @@ pub const WaylandArg = struct {
 pub const WaylandEnum = struct {
     name: []const u8,
     bitfield: bool,
-    entries: []const Entry,
+    entries: [] Entry,
 };
 
 pub const Entry = struct {
     name: []const u8,
     value: u32,
 };
+
+pub const Diagnostic = struct {
+    line: u32 = 0,
+};
+
+pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diagnostic) !Protocol {
+    _ = allocator;
+    _ = source;
+    _ = diagnostic;
+    return error.NotImplemented;
+}
 
