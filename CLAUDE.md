@@ -30,6 +30,7 @@ O erro do BairdWire foi decidir muita coisa no início. Aqui, **só se decide o 
 
 ## Convenções de código
 
+- **Código em inglês:** identificadores, nomes de arquivo, nomes de teste e mensagens de erro. Docs, ADRs e as notas do vault continuam em português.
 - **Sem comentários**, a não ser para explicar um comportamento inesperado ou não óbvio. O código deve se explicar pelos nomes e pelos tipos.
 - **Testes (ADR 0006):** os do assistente ficam em `*_test.zig` e testam só o que é `pub`; os do autor podem ficar no próprio arquivo. Nada vira `pub` só para ser testado.
 - **Todo bug corrigido ganha um teste de regressão** na camada mais barata que consiga reproduzi-lo.
