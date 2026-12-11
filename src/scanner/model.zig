@@ -28,7 +28,7 @@ pub const Message = struct {
     name: []const u8,
     since: u32,
     destructor: bool,
-    args: []const WaylandArg,
+    args: []WaylandArg,
 };
 
 pub const WaylandArg = struct {
@@ -43,7 +43,7 @@ pub const WaylandArg = struct {
 pub const WaylandEnum = struct {
     name: []const u8,
     bitfield: bool,
-    entries: [] Entry,
+    entries: []const Entry,
 };
 
 pub const Entry = struct {
@@ -60,60 +60,148 @@ const Attribute = struct {
     value: []const u8,
 };
 
-const Token = union(enum ) {
-    word: []const u8,
+const Token = union(enum) {
+    open_tag: []const u8,
     attribute: Attribute,
-    semicolun,
-    open_bracket,
-    close_bracket,
+    close_tag,
+    self_closed_tag,
+    end_tag: []const u8,
 };
 
 const Tokenizer = struct {
     source: []const u8,
     index: usize = 0,
     line: u32 = 1,
+    inside_tag: bool = false,
 
     fn rest(self: *const Tokenizer) []const u8 {
         return self.source[self.index..];
     }
 
+    fn peek(self: *const Tokenizer, offset: usize) ?u8 {
+        const at = self.index + offset;
+        if (at >= self.source.len) return null;
+        return self.source[at];
+    }
+
+    fn startsWithIdentifier(self: *const Tokenizer) bool {
+        if (self.peek(0)) |c| {
+            return switch (c) {
+                'a'...'z', 'A'...'Z', '_' => true,
+                else => false,
+            };
+        }
+        return false;
+    }
+
+    fn takeWhile(self: *Tokenizer, comptime keep: fn (u8) bool) []const u8 {
+        const start = self.index;
+        while (self.peek(0)) |c| {
+            if (!keep(c)) break;
+            self.index += 1;
+        }
+        return self.source[start..self.index];
+    }
+
+    fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
+        if (self.peek(0) != wanted) return fail(self.line, diagnostic);
+        self.index += 1;
+    }
+
+    fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
+        if (!std.mem.startsWith(u8, self.rest(), open)) return false;
+        const start_line = self.line;
+        const end = std.mem.indexOf(u8, self.rest(), close) orelse return fail(start_line, diagnostic);
+        const block = self.rest()[0 .. end + close.len];
+        self.line += @intCast(std.mem.count(u8, block, "\n"));
+        self.index += block.len;
+        return true;
+    }
+
+    fn skipUntil(self: *Tokenizer, stop: u8) void {
+        const skipped_len = std.mem.indexOfScalar(u8, self.rest(), stop) orelse self.rest().len;
+        const skipped = self.rest()[0..skipped_len];
+        self.line += @intCast(std.mem.count(u8, skipped, "\n"));
+        self.index += skipped_len;
+    }
+
+    fn skipSpaces(self: *Tokenizer) void {
+        while (self.peek(0)) |c| {
+            if (c != ' ') break;
+            self.index += 1;
+        }
+    }
+
+    fn checkClosing(opened: []const u8, closed: []const u8, line: u32, diagnostic: *Diagnostic) !void {
+        if (!std.mem.eql(u8, opened, closed)) return fail(line, diagnostic);
+    }
+
     fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
-        self.skipSpaceAndComments();
-        if (self.index >= self.source.len) return null;
-
-        switch (self.source[self.index]) {
-            
-        }
-    }
-
-    fn skipSpaceAndComments(self: *Tokenizer) error{UnclosedComment}!void {
-        while (self.index < self.source.len) {
-            if (std.mem.startsWith(u8, self.rest(), "<!--")) {
-                const end = std.mem.indexOf(u8, self.rest(), "-->") orelse return error.UnclosedComment;
-                const comment = self.rest()[0 .. end + "-->".len];
-                self.line += @intCast(std.mem.count(u8, comment, "\n"));
-                self.index += comment.len;
-                continue;
-            }
-            switch (self.source[self.index]) {
-                '\n' => {
-                    self.line += 1;
+        if (self.inside_tag) {
+            self.skipSpaces();
+            const c = self.peek(0) orelse return fail(self.line, diagnostic);
+            switch (c) {
+                '>' => {
                     self.index += 1;
+                    self.inside_tag = false;
+                    return .close_tag;
                 },
-                ' ', '\t', '\r' => self.index += 1,
-                else => return,
+                '/' => {
+                    self.index += 1;
+                    try self.expect('>', diagnostic);
+                    self.inside_tag = false;
+                    return .self_closed_tag;
+                },
+                'a'...'z', 'A'...'Z' => {
+                    const key = self.takeWhile(isWordChar);
+                    try self.expect('=', diagnostic);
+                    try self.expect('"', diagnostic);
+                    const value_len = std.mem.indexOfScalar(u8, self.rest(), '"') orelse return fail(self.line, diagnostic);
+                    const value = self.rest()[0..value_len];
+                    self.line += @intCast(std.mem.count(u8, value, "\n"));
+                    self.index += value_len;
+                    try self.expect('"', diagnostic);
+                    return .{ .attribute = .{ .key = key, .value = value } };
+                },
+                else => return fail(self.line, diagnostic),
+            }
+        } else {
+            while (true) {
+                if (try self.skipBlocked("<!--", "-->", diagnostic)) continue;
+                if (try self.skipBlocked("<?", "?>", diagnostic)) continue;
+                const c = self.peek(0) orelse return null;
+                if (c != '<') {
+                    self.skipUntil('<');
+                    continue;
+                }
+                break;
+            }
+            if (self.peek(1) == '/'){
+                self.index += 2;
+                const name = self.takeWhile(isWordChar);
+                if (name.len == 0) return fail(self.line, diagnostic);
+                try self.expect('>', diagnostic);
+                return .{ .end_tag = name };
+            }
+            else {
+                self.index += 1;
+                if (!self.startsWithIdentifier()) return fail(self.line, diagnostic);
+                const name = self.takeWhile(isWordChar);
+                if (name.len == 0) return fail(self.line, diagnostic);
+                self.inside_tag = true;
+                return .{ .open_tag = name };
             }
         }
-    }
-
-    fn fail(self: *Tokenizer, diagnostic: *Diagnostic) error{InvalidSyntax} {
-        diagnostic.line = self.line;
-        return error.InvalidSyntax;
     }
 };
 
 fn isWordChar(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_' or c == '.';
+    return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
+}
+
+fn fail(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
+    diagnostic.line = line;
+    return error.InvalidSyntax;
 }
 
 pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diagnostic) !Protocol {
@@ -122,4 +210,3 @@ pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diag
     _ = diagnostic;
     return error.NotImplemented;
 }
-
