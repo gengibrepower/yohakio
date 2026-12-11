@@ -217,6 +217,36 @@ pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diag
     return error.NotImplemented;
 }
 
+test "inside a tag" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = " name=\"id\" />", .inside_tag = true };
+    const first = (try tokenizer.next(&diagnostic)).?;
+    try std.testing.expectEqualStrings("name", first.attribute.key);
+    try std.testing.expectEqualStrings("id", first.attribute.value);
+    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
+}
+
+test "outside a tag" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = "<?xml version=\"1.0\"?>\n<!-- note -->\n<a x=\"1\">text\n</a>\n" };
+    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.open_tag);
+    try std.testing.expectEqualStrings("x", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqual(.close_tag, (try tokenizer.next(&diagnostic)).?);
+    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.end_tag);
+    try std.testing.expectEqual(4, tokenizer.line);
+    try std.testing.expectEqual(null, try tokenizer.next(&diagnostic));
+}
+
+test "a tag split across lines" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = "<arg name=\"x\"\n\ttype=\"int\"\n/>" };
+    try std.testing.expectEqualStrings("arg", (try tokenizer.next(&diagnostic)).?.open_tag);
+    try std.testing.expectEqualStrings("name", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqualStrings("type", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
+    try std.testing.expectEqual(3, tokenizer.line);
+}
+
 test "errors carry the line" {
     var diagnostic: Diagnostic = .{};
     var unquoted: Tokenizer = .{ .source = "<a\nx=1>" };
