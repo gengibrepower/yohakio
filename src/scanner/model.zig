@@ -210,3 +210,23 @@ pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diag
     _ = diagnostic;
     return error.NotImplemented;
 }
+
+test "errors carry the line" {
+    var diagnostic: Diagnostic = .{};
+    var unquoted: Tokenizer = .{ .source = "<a\nx=1>" };
+    _ = try unquoted.next(&diagnostic);
+    try std.testing.expectError(error.InvalidSyntax, unquoted.next(&diagnostic));
+    try std.testing.expectEqual(2, diagnostic.line);
+
+    var open_comment: Tokenizer = .{ .source = "\n<!-- never closed\n\n" };
+    try std.testing.expectError(error.InvalidSyntax, open_comment.next(&diagnostic));
+    try std.testing.expectEqual(2, diagnostic.line);
+
+    var ends_inside: Tokenizer = .{ .source = "<a x=\"1\"" };
+    _ = try ends_inside.next(&diagnostic);
+    _ = try ends_inside.next(&diagnostic);
+    try std.testing.expectError(error.InvalidSyntax, ends_inside.next(&diagnostic));
+
+    var not_a_tag: Tokenizer = .{ .source = "< a>" };
+    try std.testing.expectError(error.InvalidSyntax, not_a_tag.next(&diagnostic));
+}
