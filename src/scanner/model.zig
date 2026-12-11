@@ -127,8 +127,14 @@ const Tokenizer = struct {
 
     fn skipSpaces(self: *Tokenizer) void {
         while (self.peek(0)) |c| {
-            if (c != ' ') break;
-            self.index += 1;
+            switch (c) {
+                '\n' => {
+                    self.index += 1;
+                    self.line += 1;
+                },
+                ' ', '\t', '\r' => self.index += 1,
+                else => return,
+            }
         }
     }
 
