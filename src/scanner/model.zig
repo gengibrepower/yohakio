@@ -182,14 +182,13 @@ const Tokenizer = struct {
                 }
                 break;
             }
-            if (self.peek(1) == '/'){
+            if (self.peek(1) == '/') {
                 self.index += 2;
                 const name = self.takeWhile(isWordChar);
                 if (name.len == 0) return fail(self.line, diagnostic);
                 try self.expect('>', diagnostic);
                 return .{ .end_tag = name };
-            }
-            else {
+            } else {
                 self.index += 1;
                 if (!self.startsWithIdentifier()) return fail(self.line, diagnostic);
                 const name = self.takeWhile(isWordChar);
