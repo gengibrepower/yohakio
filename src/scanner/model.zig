@@ -104,14 +104,14 @@ const Tokenizer = struct {
     }
 
     fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
-        if (self.peek(0) != wanted) return fail(self.line, diagnostic);
+        if (self.peek(0) != wanted) return failAt(self.line, diagnostic);
         self.index += 1;
     }
 
     fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
         if (!std.mem.startsWith(u8, self.rest(), open)) return false;
         const start_line = self.line;
-        const end = std.mem.indexOf(u8, self.rest(), close) orelse return fail(start_line, diagnostic);
+        const end = std.mem.indexOf(u8, self.rest(), close) orelse return failAt(start_line, diagnostic);
         const block = self.rest()[0 .. end + close.len];
         self.line += @intCast(std.mem.count(u8, block, "\n"));
         self.index += block.len;
@@ -139,13 +139,13 @@ const Tokenizer = struct {
     }
 
     fn checkClosing(opened: []const u8, closed: []const u8, line: u32, diagnostic: *Diagnostic) !void {
-        if (!std.mem.eql(u8, opened, closed)) return fail(line, diagnostic);
+        if (!std.mem.eql(u8, opened, closed)) return failAt(line, diagnostic);
     }
 
     fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
         if (self.inside_tag) {
             self.skipSpaces();
-            const c = self.peek(0) orelse return fail(self.line, diagnostic);
+            const c = self.peek(0) orelse return failAt(self.line, diagnostic);
             switch (c) {
                 '>' => {
                     self.index += 1;
@@ -162,14 +162,14 @@ const Tokenizer = struct {
                     const key = self.takeWhile(isWordChar);
                     try self.expect('=', diagnostic);
                     try self.expect('"', diagnostic);
-                    const value_len = std.mem.indexOfScalar(u8, self.rest(), '"') orelse return fail(self.line, diagnostic);
+                    const value_len = std.mem.indexOfScalar(u8, self.rest(), '"') orelse return failAt(self.line, diagnostic);
                     const value = self.rest()[0..value_len];
                     self.line += @intCast(std.mem.count(u8, value, "\n"));
                     self.index += value_len;
                     try self.expect('"', diagnostic);
                     return .{ .attribute = .{ .key = key, .value = value } };
                 },
-                else => return fail(self.line, diagnostic),
+                else => return failAt(self.line, diagnostic),
             }
         } else {
             while (true) {
@@ -185,14 +185,14 @@ const Tokenizer = struct {
             if (self.peek(1) == '/') {
                 self.index += 2;
                 const name = self.takeWhile(isWordChar);
-                if (name.len == 0) return fail(self.line, diagnostic);
+                if (name.len == 0) return failAt(self.line, diagnostic);
                 try self.expect('>', diagnostic);
                 return .{ .end_tag = name };
             } else {
                 self.index += 1;
-                if (!self.startsWithIdentifier()) return fail(self.line, diagnostic);
+                if (!self.startsWithIdentifier()) return failAt(self.line, diagnostic);
                 const name = self.takeWhile(isWordChar);
-                if (name.len == 0) return fail(self.line, diagnostic);
+                if (name.len == 0) return failAt(self.line, diagnostic);
                 self.inside_tag = true;
                 return .{ .open_tag = name };
             }
@@ -204,7 +204,21 @@ fn isWordChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
 }
 
-fn fail(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
+const Parser = struct {
+    allocator: std.mem.Allocator,
+    tokenizer: Tokenizer,
+    diagnostic: *Diagnostic,
+
+    fn next(self: *Parser) !?Token {
+        return self.tokenizer.next(self.diagnostic);
+    }
+
+    fn fail(self: *Parser) error{InvalidSyntax} {
+        return failAt(self.tokenizer.line, self.diagnostic);
+    }
+};
+
+fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
     diagnostic.line = line;
     return error.InvalidSyntax;
 }
