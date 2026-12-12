@@ -138,10 +138,6 @@ const Tokenizer = struct {
         }
     }
 
-    fn checkClosing(opened: []const u8, closed: []const u8, line: u32, diagnostic: *Diagnostic) !void {
-        if (!std.mem.eql(u8, opened, closed)) return failAt(line, diagnostic);
-    }
-
     fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
         if (self.inside_tag) {
             self.skipSpaces();
@@ -204,6 +200,11 @@ fn isWordChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
 }
 
+const Head = struct {
+    attributes: []const Attribute,
+    has_children: bool,
+};
+
 const Parser = struct {
     allocator: std.mem.Allocator,
     tokenizer: Tokenizer,
@@ -216,6 +217,67 @@ const Parser = struct {
     fn fail(self: *Parser) error{InvalidSyntax} {
         return failAt(self.tokenizer.line, self.diagnostic);
     }
+
+    fn head(self: *Parser) !Head {
+        var attributes: std.ArrayList(Attribute) = (.empty);
+        while (try self.next()) |token| {
+            switch (token) {
+                .attribute => |attribute| {
+                    try attributes.append(self.allocator, attribute);
+                },
+                .close_tag, .self_closed_tag => return .{
+                    .attributes = try attributes.toOwnedSlice(self.allocator),
+                    .has_children = token == .close_tag,
+                },
+                else => return self.fail(),
+            }
+        }
+        return self.fail();
+    }
+    fn checkClosing(self: *Parser, opened: []const u8, closed: []const u8) !void {
+        if (!std.mem.eql(u8, opened, closed)) return self.fail();
+    }
+
+    fn childKind(self: *Parser, parent: []const u8) !?[]const u8 {
+        const token = try self.next() orelse return self.fail();
+        switch (token) {
+            .open_tag => |name| return name,
+            .end_tag => |name| {
+                try self.checkClosing(parent, name);
+                return null;
+            },
+            else => return self.fail(),
+        }
+    }
+
+    fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
+        for (attributes) |attribute| {
+            if (std.mem.eql(u8, attribute.key, key)) return attribute.value;
+        }
+        return null;
+    }
+
+    fn required(self: *Parser, attributes: []const Attribute, key: []const u8) ![]const u8 {
+        return optional(attributes, key) orelse self.fail();
+    }
+
+    fn number(self: *Parser, text: []const u8) !u32 {
+        return std.fmt.parseInt(u32, text, 0) catch self.fail();
+    }
+
+    fn interface(self: *Parser) !WaylandInterface {
+        const interface_head = try self.head();
+        const name = try self.required(interface_head.attributes, "name") orelse return self.fail();
+        var interfaces: std.ArrayList(WaylandInterface) = (.empty);
+        if (interface_head.has_children) return self.fail();
+        return w
+    }
+
+    fn protocol(self: *Parser) !?Protocol {
+        _ = self;
+        return error.NotImplemented;
+    }
+
 };
 
 fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
