@@ -83,6 +83,7 @@ const ChildNames = enum {
     request,
     event,
     @"enum",
+    arg,
     description,
     copyright,
 };
@@ -123,12 +124,13 @@ const Parser = struct {
             while (try self.childKind("interface")) |child| {
                 const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
                 switch (child_enum) {
-                    .request => return self.fail(),
-                    .event => return self.fail(),
+                    .request => try requests.append(self.allocator, try self.messages("request")),
+                    .event => try events.append(self.allocator, try self.messages("event")),
                     .@"enum" => return self.fail(),
-                    .description => return self.fail(),
                     .copyright => return self.fail(),
                     .interface => return self.fail(),
+                    .arg => return self.fail(),
+                    .description => return self.fail(),
                 }
             }
         }
@@ -138,6 +140,31 @@ const Parser = struct {
             .req = try requests.toOwnedSlice(self.allocator),
             .events = try events.toOwnedSlice(self.allocator),
             .enums = try wayland_enums.toOwnedSlice(self.allocator),
+        };
+    }
+
+    fn messages(self: *Parser, tag: []const u8) !Message {
+        const messages_head = try self.head();
+        const name = try self.required(messages_head.attributes, "name");
+        const since = try self.number(optional(messages_head.attributes, "since") orelse "1");
+        const message_type: ?[]const u8 = optional(messages_head.attributes, "type");
+        const destructor = if (message_type) |text| std.mem.eql(u8, text, "destructor") else false;
+        var args: std.ArrayList(WaylandArg) = (.empty);
+        if (messages_head.has_children) {
+            while (try self.childKind(tag)) |child| {
+                const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
+                switch (child_enum) {
+                    .arg => return self.fail(),
+                    .description => return self.fail(),
+                    else => return self.fail(),
+                }
+            }
+        }
+        return .{
+            .name = name,
+            .since = since,
+            .destructor = destructor,
+            .args = try args.toOwnedSlice(self.allocator),
         };
     }
 
