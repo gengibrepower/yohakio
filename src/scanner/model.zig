@@ -23,10 +23,10 @@ pub const Message = struct {
 pub const WaylandArg = struct {
     name: []const u8,
     type: ArgTypes,
-    interface: ?[]const u8,
-    allow_null: bool,
-    arg_enum_name: ?[]const u8,
-    arg_enum: ?*const WaylandEnum,
+    interface: ?[]const u8 = null,
+    arg_enum_name: ?[]const u8 = null,
+    allow_null: bool = false,
+    arg_enum: ?*const WaylandEnum = null,
 };
 
 pub const ArgTypes = enum {
@@ -154,7 +154,7 @@ const Parser = struct {
             while (try self.childKind(tag)) |child| {
                 const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
                 switch (child_enum) {
-                    .arg => return self.fail(),
+                    .arg => try self.arg(&args),
                     .description => return self.fail(),
                     else => return self.fail(),
                 }
@@ -166,6 +166,35 @@ const Parser = struct {
             .destructor = destructor,
             .args = try args.toOwnedSlice(self.allocator),
         };
+    }
+
+    fn arg(self: *Parser, arg_list: *std.ArrayList(WaylandArg)) !void {
+        const arg_head = try self.head();
+        if (arg_head.has_children) return self.fail();
+        const name = try self.required(arg_head.attributes, "name");
+        const type_string = try self.required(arg_head.attributes, "type");
+        const type_enum = std.meta.stringToEnum(ArgTypes, type_string) orelse return self.fail();
+        const arg_interface = optional(arg_head.attributes, "interface");
+        const arg_allow: ?[]const u8 = optional(arg_head.attributes, "allow-null");
+        const allow_null = if (arg_allow) |text| std.mem.eql(u8, text, "true") else false;
+        const arg_enum_name = optional(arg_head.attributes, "enum");
+        if (type_enum == .new_id and arg_interface == null) {
+            try arg_list.append(self.allocator, .{
+                .name = "interface",
+                .type = .string,
+            });
+            try arg_list.append(self.allocator, .{
+                .name = "version",
+                .type = .uint,
+            });
+        }
+        try arg_list.append(self.allocator, .{
+            .name = name,
+            .type = type_enum,
+            .interface = arg_interface,
+            .allow_null = allow_null,
+            .arg_enum_name = arg_enum_name,
+        });
     }
 
     fn head(self: *Parser) !Head {
