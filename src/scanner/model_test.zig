@@ -25,7 +25,7 @@ const Fixture = struct {
 };
 
 fn findInterface(protocol: model.Protocol, name: []const u8) !model.WaylandInterface {
-    for (protocol.wayland_interface) |i| {
+    for (protocol.wayland_interfaces) |i| {
         if (std.mem.eql(u8, i.name, name)) return i;
     }
     return error.TestInterfaceNotFound;
@@ -43,11 +43,11 @@ test "reads the protocol name and each interface with its version, in file order
         \\</protocol>
     );
     try std.testing.expectEqualStrings("test", p.name);
-    try std.testing.expectEqual(2, p.wayland_interface.len);
-    try std.testing.expectEqualStrings("first", p.wayland_interface[0].name);
-    try std.testing.expectEqual(7, p.wayland_interface[0].version);
-    try std.testing.expectEqualStrings("second", p.wayland_interface[1].name);
-    try std.testing.expectEqual(1, p.wayland_interface[1].version);
+    try std.testing.expectEqual(2, p.wayland_interfaces.len);
+    try std.testing.expectEqualStrings("first", p.wayland_interfaces[0].name);
+    try std.testing.expectEqual(7, p.wayland_interfaces[0].version);
+    try std.testing.expectEqualStrings("second", p.wayland_interfaces[1].name);
+    try std.testing.expectEqual(1, p.wayland_interfaces[1].version);
 }
 
 test "interleaved requests and events go to separate lists, each in XML order" {
@@ -65,7 +65,7 @@ test "interleaved requests and events go to separate lists, each in XML order" {
         \\  </interface>
         \\</protocol>
     );
-    const i = p.wayland_interface[0];
+    const i = p.wayland_interfaces[0];
     try std.testing.expectEqual(3, i.req.len);
     try std.testing.expectEqualStrings("destroy", i.req[0].name);
     try std.testing.expectEqualStrings("commit", i.req[1].name);
@@ -88,7 +88,7 @@ test "copies since and defaults it to 1" {
         \\  </interface>
         \\</protocol>
     );
-    const i = p.wayland_interface[0];
+    const i = p.wayland_interfaces[0];
     try std.testing.expectEqual(1, i.req[0].since);
     try std.testing.expectEqual(5, i.req[1].since);
     try std.testing.expectEqual(3, i.events[0].since);
@@ -105,7 +105,7 @@ test "marks the destructor and only it" {
         \\  </interface>
         \\</protocol>
     );
-    const i = p.wayland_interface[0];
+    const i = p.wayland_interfaces[0];
     try std.testing.expect(i.req[0].destructor);
     try std.testing.expect(!i.req[1].destructor);
 }
@@ -130,7 +130,7 @@ test "reads the 8 argument types, in order" {
         \\  <interface name="b" version="1"/>
         \\</protocol>
     );
-    const args = p.wayland_interface[0].req[0].args;
+    const args = p.wayland_interfaces[0].req[0].args;
     const expected = [_]model.ArgTypes{ .int, .uint, .fixed, .string, .object, .new_id, .array, .fd };
     try std.testing.expectEqual(expected.len, args.len);
     for (expected, args) |arg_type, arg| {
@@ -166,7 +166,7 @@ test "reads interface and allow-null, and leaves them empty when missing" {
         \\  <interface name="b" version="1"/>
         \\</protocol>
     );
-    const args = p.wayland_interface[0].req[0].args;
+    const args = p.wayland_interfaces[0].req[0].args;
     try std.testing.expectEqualStrings("b", args[0].interface.?);
     try std.testing.expect(args[0].allow_null);
     try std.testing.expectEqual(null, args[1].interface);
@@ -188,7 +188,7 @@ test "a new_id without interface becomes four arguments: uint, string, uint and 
         \\  </interface>
         \\</protocol>
     );
-    const args = p.wayland_interface[0].req[0].args;
+    const args = p.wayland_interfaces[0].req[0].args;
     try std.testing.expectEqual(4, args.len);
     try std.testing.expectEqual(model.ArgTypes.uint, args[0].type);
     try std.testing.expectEqual(model.ArgTypes.string, args[1].type);
@@ -212,7 +212,7 @@ test "a new_id with interface stays a single argument" {
         \\  <interface name="b" version="1"/>
         \\</protocol>
     );
-    const args = p.wayland_interface[0].req[0].args;
+    const args = p.wayland_interfaces[0].req[0].args;
     try std.testing.expectEqual(1, args.len);
     try std.testing.expectEqualStrings("b", args[0].interface.?);
 }
@@ -239,7 +239,7 @@ test "reads enums with decimal and hexadecimal values and marks the bitfield" {
         \\  </interface>
         \\</protocol>
     );
-    const enums = p.wayland_interface[0].enums;
+    const enums = p.wayland_interfaces[0].enums;
     try std.testing.expectEqual(3, enums.len);
 
     try std.testing.expectEqualStrings("format", enums[0].name);
@@ -273,10 +273,10 @@ test "resolves a local enum by name" {
         \\  </interface>
         \\</protocol>
     );
-    const arg = p.wayland_interface[0].req[0].args[0];
+    const arg = p.wayland_interfaces[0].req[0].args[0];
     try std.testing.expectEqualStrings("format", arg.arg_enum_name.?);
     const e = arg.arg_enum orelse return error.TestEnumNotResolved;
-    try std.testing.expectEqual(&p.wayland_interface[0].enums[0], e);
+    try std.testing.expectEqual(&p.wayland_interfaces[0].enums[0], e);
 }
 
 test "resolves interface.enum declared in an interface further down the file" {
@@ -295,7 +295,7 @@ test "resolves interface.enum declared in an interface further down the file" {
         \\  </interface>
         \\</protocol>
     );
-    const arg = p.wayland_interface[0].req[0].args[0];
+    const arg = p.wayland_interfaces[0].req[0].args[0];
     try std.testing.expectEqualStrings("wl_shm.format", arg.arg_enum_name.?);
     const e = arg.arg_enum orelse return error.TestEnumNotResolved;
     const shm = try findInterface(p, "wl_shm");
@@ -317,7 +317,7 @@ test "resolves enums in event arguments too" {
         \\  </interface>
         \\</protocol>
     );
-    const arg = p.wayland_interface[0].events[0].args[0];
+    const arg = p.wayland_interfaces[0].events[0].args[0];
     const e = arg.arg_enum orelse return error.TestEnumNotResolved;
     try std.testing.expectEqualStrings("transform", e.name);
 }
@@ -358,9 +358,9 @@ test "skips the xml declaration, comments, copyright and description" {
         \\  </interface>
         \\</protocol>
     );
-    try std.testing.expectEqual(1, p.wayland_interface.len);
-    try std.testing.expectEqual(1, p.wayland_interface[0].req.len);
-    try std.testing.expectEqual(0, p.wayland_interface[0].req[0].args.len);
+    try std.testing.expectEqual(1, p.wayland_interfaces.len);
+    try std.testing.expectEqual(1, p.wayland_interfaces[0].req.len);
+    try std.testing.expectEqual(0, p.wayland_interfaces[0].req[0].args.len);
 }
 
 test "accepts a tag split across lines" {
@@ -376,7 +376,7 @@ test "accepts a tag split across lines" {
         \\  </interface>
         \\</protocol>
     );
-    const arg = p.wayland_interface[0].req[0].args[0];
+    const arg = p.wayland_interfaces[0].req[0].args[0];
     try std.testing.expectEqualStrings("buffer", arg.name);
     try std.testing.expect(arg.allow_null);
 }

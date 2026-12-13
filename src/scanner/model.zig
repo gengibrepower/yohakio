@@ -1,19 +1,8 @@
 const std = @import("std");
 
-pub const ArgTypes = enum {
-    int,
-    uint,
-    fixed,
-    string,
-    object,
-    new_id,
-    array,
-    fd,
-};
-
 pub const Protocol = struct {
     name: []const u8,
-    wayland_interface: []const WaylandInterface,
+    wayland_interfaces: []const WaylandInterface,
 };
 
 pub const WaylandInterface = struct {
@@ -40,6 +29,17 @@ pub const WaylandArg = struct {
     arg_enum: ?*const WaylandEnum,
 };
 
+pub const ArgTypes = enum {
+    int,
+    uint,
+    fixed,
+    string,
+    object,
+    new_id,
+    array,
+    fd,
+};
+
 pub const WaylandEnum = struct {
     name: []const u8,
     bitfield: bool,
@@ -55,9 +55,140 @@ pub const Diagnostic = struct {
     line: u32 = 0,
 };
 
-const Attribute = struct {
-    key: []const u8,
-    value: []const u8,
+pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diagnostic) !Protocol {
+    var parser: Parser = .{
+        .allocator = allocator,
+        .tokenizer = .{ .source = source },
+        .diagnostic = diagnostic,
+    };
+    const token = try parser.next() orelse return parser.fail();
+    switch (token) {
+        .open_tag => |name| {
+            if (!std.mem.eql(u8, name, "protocol")) return parser.fail();
+        },
+        else => return parser.fail(),
+    }
+    const protocol: Protocol = try parser.protocol();
+    if (try parser.next() != null) return parser.fail();
+    return protocol;
+}
+
+const Head = struct {
+    attributes: []const Attribute,
+    has_children: bool,
+};
+
+const ChildNames = enum {
+    interface,
+    request,
+    event,
+    @"enum",
+    description,
+    copyright,
+};
+
+const Parser = struct {
+    allocator: std.mem.Allocator,
+    tokenizer: Tokenizer,
+    diagnostic: *Diagnostic,
+
+    fn protocol(self: *Parser) !Protocol {
+        const protocol_head = try self.head();
+        const name = try self.required(protocol_head.attributes, "name");
+        var interfaces: std.ArrayList(WaylandInterface) = (.empty);
+        if (protocol_head.has_children) {
+            while (try self.childKind("protocol")) |child| {
+                const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
+                switch (child_enum) {
+                    .interface => try interfaces.append(self.allocator, try self.interface()),
+                    else => return self.fail(),
+                }
+            }
+        }
+        return .{
+            .name = name,
+            .wayland_interfaces = try interfaces.toOwnedSlice(self.allocator),
+        };
+    }
+
+    fn interface(self: *Parser) !WaylandInterface {
+        const interface_head = try self.head();
+        const name = try self.required(interface_head.attributes, "name");
+        const version = try self.required(interface_head.attributes, "version");
+        const version_number = try self.number(version);
+        var requests: std.ArrayList(Message) = (.empty);
+        var events: std.ArrayList(Message) = (.empty);
+        var wayland_enums: std.ArrayList(WaylandEnum) = (.empty);
+        if (interface_head.has_children) {
+            while (try self.childKind("interface")) |child| {
+                const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
+                switch (child_enum) {
+                    .request => return self.fail(),
+                    .event => return self.fail(),
+                    .@"enum" => return self.fail(),
+                    .description => return self.fail(),
+                    .copyright => return self.fail(),
+                    .interface => return self.fail(),
+                }
+            }
+        }
+        return .{
+            .name = name,
+            .version = version_number,
+            .req = try requests.toOwnedSlice(self.allocator),
+            .events = try events.toOwnedSlice(self.allocator),
+            .enums = try wayland_enums.toOwnedSlice(self.allocator),
+        };
+    }
+
+    fn head(self: *Parser) !Head {
+        var attributes: std.ArrayList(Attribute) = (.empty);
+        while (try self.next()) |token| {
+            switch (token) {
+                .attribute => |attribute| {
+                    try attributes.append(self.allocator, attribute);
+                },
+                .close_tag, .self_closed_tag => return .{
+                    .attributes = try attributes.toOwnedSlice(self.allocator),
+                    .has_children = token == .close_tag,
+                },
+                else => return self.fail(),
+            }
+        }
+        return self.fail();
+    }
+
+    fn childKind(self: *Parser, parent: []const u8) !?[]const u8 {
+        const token = try self.next() orelse return self.fail();
+        switch (token) {
+            .open_tag => |name| return name,
+            .end_tag => |name| {
+                try self.checkClosing(parent, name);
+                return null;
+            },
+            else => return self.fail(),
+        }
+    }
+
+    fn checkClosing(self: *Parser, opened: []const u8, closed: []const u8) !void {
+        if (!std.mem.eql(u8, opened, closed)) return self.fail();
+    }
+
+    fn required(self: *Parser, attributes: []const Attribute, key: []const u8) ![]const u8 {
+        return optional(attributes, key) orelse self.fail();
+    }
+
+    fn number(self: *Parser, text: []const u8) !u32 {
+        return std.fmt.parseInt(u32, text, 0) catch self.fail();
+    }
+
+    fn next(self: *Parser) !?Token {
+        return self.tokenizer.next(self.diagnostic);
+    }
+
+    fn fail(self: *Parser) error{InvalidSyntax} {
+        return failAt(self.tokenizer.line, self.diagnostic);
+    }
 };
 
 const Token = union(enum) {
@@ -68,75 +199,16 @@ const Token = union(enum) {
     end_tag: []const u8,
 };
 
+const Attribute = struct {
+    key: []const u8,
+    value: []const u8,
+};
+
 const Tokenizer = struct {
     source: []const u8,
     index: usize = 0,
     line: u32 = 1,
     inside_tag: bool = false,
-
-    fn rest(self: *const Tokenizer) []const u8 {
-        return self.source[self.index..];
-    }
-
-    fn peek(self: *const Tokenizer, offset: usize) ?u8 {
-        const at = self.index + offset;
-        if (at >= self.source.len) return null;
-        return self.source[at];
-    }
-
-    fn startsWithIdentifier(self: *const Tokenizer) bool {
-        if (self.peek(0)) |c| {
-            return switch (c) {
-                'a'...'z', 'A'...'Z', '_' => true,
-                else => false,
-            };
-        }
-        return false;
-    }
-
-    fn takeWhile(self: *Tokenizer, comptime keep: fn (u8) bool) []const u8 {
-        const start = self.index;
-        while (self.peek(0)) |c| {
-            if (!keep(c)) break;
-            self.index += 1;
-        }
-        return self.source[start..self.index];
-    }
-
-    fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
-        if (self.peek(0) != wanted) return failAt(self.line, diagnostic);
-        self.index += 1;
-    }
-
-    fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
-        if (!std.mem.startsWith(u8, self.rest(), open)) return false;
-        const start_line = self.line;
-        const end = std.mem.indexOf(u8, self.rest(), close) orelse return failAt(start_line, diagnostic);
-        const block = self.rest()[0 .. end + close.len];
-        self.line += @intCast(std.mem.count(u8, block, "\n"));
-        self.index += block.len;
-        return true;
-    }
-
-    fn skipUntil(self: *Tokenizer, stop: u8) void {
-        const skipped_len = std.mem.indexOfScalar(u8, self.rest(), stop) orelse self.rest().len;
-        const skipped = self.rest()[0..skipped_len];
-        self.line += @intCast(std.mem.count(u8, skipped, "\n"));
-        self.index += skipped_len;
-    }
-
-    fn skipSpaces(self: *Tokenizer) void {
-        while (self.peek(0)) |c| {
-            switch (c) {
-                '\n' => {
-                    self.index += 1;
-                    self.line += 1;
-                },
-                ' ', '\t', '\r' => self.index += 1,
-                else => return,
-            }
-        }
-    }
 
     fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
         if (self.inside_tag) {
@@ -194,102 +266,86 @@ const Tokenizer = struct {
             }
         }
     }
+
+    fn takeWhile(self: *Tokenizer, comptime keep: fn (u8) bool) []const u8 {
+        const start = self.index;
+        while (self.peek(0)) |c| {
+            if (!keep(c)) break;
+            self.index += 1;
+        }
+        return self.source[start..self.index];
+    }
+
+    fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
+        if (self.peek(0) != wanted) return failAt(self.line, diagnostic);
+        self.index += 1;
+    }
+
+    fn startsWithIdentifier(self: *const Tokenizer) bool {
+        if (self.peek(0)) |c| {
+            return switch (c) {
+                'a'...'z', 'A'...'Z', '_' => true,
+                else => false,
+            };
+        }
+        return false;
+    }
+
+    fn skipSpaces(self: *Tokenizer) void {
+        while (self.peek(0)) |c| {
+            switch (c) {
+                '\n' => {
+                    self.index += 1;
+                    self.line += 1;
+                },
+                ' ', '\t', '\r' => self.index += 1,
+                else => return,
+            }
+        }
+    }
+
+    fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
+        if (!std.mem.startsWith(u8, self.rest(), open)) return false;
+        const start_line = self.line;
+        const end = std.mem.indexOf(u8, self.rest(), close) orelse return failAt(start_line, diagnostic);
+        const block = self.rest()[0 .. end + close.len];
+        self.line += @intCast(std.mem.count(u8, block, "\n"));
+        self.index += block.len;
+        return true;
+    }
+
+    fn skipUntil(self: *Tokenizer, stop: u8) void {
+        const skipped_len = std.mem.indexOfScalar(u8, self.rest(), stop) orelse self.rest().len;
+        const skipped = self.rest()[0..skipped_len];
+        self.line += @intCast(std.mem.count(u8, skipped, "\n"));
+        self.index += skipped_len;
+    }
+
+    fn rest(self: *const Tokenizer) []const u8 {
+        return self.source[self.index..];
+    }
+
+    fn peek(self: *const Tokenizer, offset: usize) ?u8 {
+        const at = self.index + offset;
+        if (at >= self.source.len) return null;
+        return self.source[at];
+    }
 };
+
+fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
+    for (attributes) |attribute| {
+        if (std.mem.eql(u8, attribute.key, key)) return attribute.value;
+    }
+    return null;
+}
 
 fn isWordChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
 }
 
-const Head = struct {
-    attributes: []const Attribute,
-    has_children: bool,
-};
-
-const Parser = struct {
-    allocator: std.mem.Allocator,
-    tokenizer: Tokenizer,
-    diagnostic: *Diagnostic,
-
-    fn next(self: *Parser) !?Token {
-        return self.tokenizer.next(self.diagnostic);
-    }
-
-    fn fail(self: *Parser) error{InvalidSyntax} {
-        return failAt(self.tokenizer.line, self.diagnostic);
-    }
-
-    fn head(self: *Parser) !Head {
-        var attributes: std.ArrayList(Attribute) = (.empty);
-        while (try self.next()) |token| {
-            switch (token) {
-                .attribute => |attribute| {
-                    try attributes.append(self.allocator, attribute);
-                },
-                .close_tag, .self_closed_tag => return .{
-                    .attributes = try attributes.toOwnedSlice(self.allocator),
-                    .has_children = token == .close_tag,
-                },
-                else => return self.fail(),
-            }
-        }
-        return self.fail();
-    }
-    fn checkClosing(self: *Parser, opened: []const u8, closed: []const u8) !void {
-        if (!std.mem.eql(u8, opened, closed)) return self.fail();
-    }
-
-    fn childKind(self: *Parser, parent: []const u8) !?[]const u8 {
-        const token = try self.next() orelse return self.fail();
-        switch (token) {
-            .open_tag => |name| return name,
-            .end_tag => |name| {
-                try self.checkClosing(parent, name);
-                return null;
-            },
-            else => return self.fail(),
-        }
-    }
-
-    fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
-        for (attributes) |attribute| {
-            if (std.mem.eql(u8, attribute.key, key)) return attribute.value;
-        }
-        return null;
-    }
-
-    fn required(self: *Parser, attributes: []const Attribute, key: []const u8) ![]const u8 {
-        return optional(attributes, key) orelse self.fail();
-    }
-
-    fn number(self: *Parser, text: []const u8) !u32 {
-        return std.fmt.parseInt(u32, text, 0) catch self.fail();
-    }
-
-    fn interface(self: *Parser) !WaylandInterface {
-        const interface_head = try self.head();
-        const name = try self.required(interface_head.attributes, "name") orelse return self.fail();
-        var interfaces: std.ArrayList(WaylandInterface) = (.empty);
-        if (interface_head.has_children) return self.fail();
-        return w
-    }
-
-    fn protocol(self: *Parser) !?Protocol {
-        _ = self;
-        return error.NotImplemented;
-    }
-
-};
-
 fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
     diagnostic.line = line;
     return error.InvalidSyntax;
-}
-
-pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diagnostic) !Protocol {
-    _ = allocator;
-    _ = source;
-    _ = diagnostic;
-    return error.NotImplemented;
 }
 
 test "inside a tag" {
