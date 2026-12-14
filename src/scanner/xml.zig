@@ -1,0 +1,205 @@
+const std = @import("std");
+
+pub const Diagnostic = struct {
+    line: u32 = 0,
+};
+
+pub fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
+    diagnostic.line = line;
+    return error.InvalidSyntax;
+}
+
+pub const Token = union(enum) {
+    open_tag: []const u8,
+    attribute: Attribute,
+    close_tag,
+    self_closed_tag,
+    end_tag: []const u8,
+};
+
+pub const Attribute = struct {
+    key: []const u8,
+    value: []const u8,
+};
+
+pub const Tokenizer = struct {
+    source: []const u8,
+    index: usize = 0,
+    line: u32 = 1,
+    inside_tag: bool = false,
+
+    pub fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
+        if (self.inside_tag) {
+            self.skipSpaces();
+            const c = self.peek(0) orelse return failAt(self.line, diagnostic);
+            switch (c) {
+                '>' => {
+                    self.index += 1;
+                    self.inside_tag = false;
+                    return .close_tag;
+                },
+                '/' => {
+                    self.index += 1;
+                    try self.expect('>', diagnostic);
+                    self.inside_tag = false;
+                    return .self_closed_tag;
+                },
+                'a'...'z', 'A'...'Z' => {
+                    const key = self.takeWhile(isWordChar);
+                    try self.expect('=', diagnostic);
+                    try self.expect('"', diagnostic);
+                    const value_len = std.mem.indexOfScalar(u8, self.rest(), '"') orelse return failAt(self.line, diagnostic);
+                    const value = self.rest()[0..value_len];
+                    self.line += @intCast(std.mem.count(u8, value, "\n"));
+                    self.index += value_len;
+                    try self.expect('"', diagnostic);
+                    return .{ .attribute = .{ .key = key, .value = value } };
+                },
+                else => return failAt(self.line, diagnostic),
+            }
+        } else {
+            while (true) {
+                if (try self.skipBlocked("<!--", "-->", diagnostic)) continue;
+                if (try self.skipBlocked("<?", "?>", diagnostic)) continue;
+                const c = self.peek(0) orelse return null;
+                if (c != '<') {
+                    self.skipUntil('<');
+                    continue;
+                }
+                break;
+            }
+            if (self.peek(1) == '/') {
+                self.index += 2;
+                const name = self.takeWhile(isWordChar);
+                if (name.len == 0) return failAt(self.line, diagnostic);
+                try self.expect('>', diagnostic);
+                return .{ .end_tag = name };
+            } else {
+                self.index += 1;
+                if (!self.startsWithIdentifier()) return failAt(self.line, diagnostic);
+                const name = self.takeWhile(isWordChar);
+                if (name.len == 0) return failAt(self.line, diagnostic);
+                self.inside_tag = true;
+                return .{ .open_tag = name };
+            }
+        }
+    }
+
+    fn takeWhile(self: *Tokenizer, comptime keep: fn (u8) bool) []const u8 {
+        const start = self.index;
+        while (self.peek(0)) |c| {
+            if (!keep(c)) break;
+            self.index += 1;
+        }
+        return self.source[start..self.index];
+    }
+
+    fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
+        if (self.peek(0) != wanted) return failAt(self.line, diagnostic);
+        self.index += 1;
+    }
+
+    fn startsWithIdentifier(self: *const Tokenizer) bool {
+        if (self.peek(0)) |c| {
+            return switch (c) {
+                'a'...'z', 'A'...'Z', '_' => true,
+                else => false,
+            };
+        }
+        return false;
+    }
+
+    fn skipSpaces(self: *Tokenizer) void {
+        while (self.peek(0)) |c| {
+            switch (c) {
+                '\n' => {
+                    self.index += 1;
+                    self.line += 1;
+                },
+                ' ', '\t', '\r' => self.index += 1,
+                else => return,
+            }
+        }
+    }
+
+    fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
+        if (!std.mem.startsWith(u8, self.rest(), open)) return false;
+        const start_line = self.line;
+        const end = std.mem.indexOf(u8, self.rest(), close) orelse return failAt(start_line, diagnostic);
+        const block = self.rest()[0 .. end + close.len];
+        self.line += @intCast(std.mem.count(u8, block, "\n"));
+        self.index += block.len;
+        return true;
+    }
+
+    fn skipUntil(self: *Tokenizer, stop: u8) void {
+        const skipped_len = std.mem.indexOfScalar(u8, self.rest(), stop) orelse self.rest().len;
+        const skipped = self.rest()[0..skipped_len];
+        self.line += @intCast(std.mem.count(u8, skipped, "\n"));
+        self.index += skipped_len;
+    }
+
+    fn rest(self: *const Tokenizer) []const u8 {
+        return self.source[self.index..];
+    }
+
+    fn peek(self: *const Tokenizer, offset: usize) ?u8 {
+        const at = self.index + offset;
+        if (at >= self.source.len) return null;
+        return self.source[at];
+    }
+};
+
+fn isWordChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
+}
+
+test "inside a tag" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = " name=\"id\" />", .inside_tag = true };
+    const first = (try tokenizer.next(&diagnostic)).?;
+    try std.testing.expectEqualStrings("name", first.attribute.key);
+    try std.testing.expectEqualStrings("id", first.attribute.value);
+    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
+}
+
+test "outside a tag" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = "<?xml version=\"1.0\"?>\n<!-- note -->\n<a x=\"1\">text\n</a>\n" };
+    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.open_tag);
+    try std.testing.expectEqualStrings("x", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqual(.close_tag, (try tokenizer.next(&diagnostic)).?);
+    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.end_tag);
+    try std.testing.expectEqual(4, tokenizer.line);
+    try std.testing.expectEqual(null, try tokenizer.next(&diagnostic));
+}
+
+test "a tag split across lines" {
+    var diagnostic: Diagnostic = .{};
+    var tokenizer: Tokenizer = .{ .source = "<arg name=\"x\"\n\ttype=\"int\"\n/>" };
+    try std.testing.expectEqualStrings("arg", (try tokenizer.next(&diagnostic)).?.open_tag);
+    try std.testing.expectEqualStrings("name", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqualStrings("type", (try tokenizer.next(&diagnostic)).?.attribute.key);
+    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
+    try std.testing.expectEqual(3, tokenizer.line);
+}
+
+test "errors carry the line" {
+    var diagnostic: Diagnostic = .{};
+    var unquoted: Tokenizer = .{ .source = "<a\nx=1>" };
+    _ = try unquoted.next(&diagnostic);
+    try std.testing.expectError(error.InvalidSyntax, unquoted.next(&diagnostic));
+    try std.testing.expectEqual(2, diagnostic.line);
+
+    var open_comment: Tokenizer = .{ .source = "\n<!-- never closed\n\n" };
+    try std.testing.expectError(error.InvalidSyntax, open_comment.next(&diagnostic));
+    try std.testing.expectEqual(2, diagnostic.line);
+
+    var ends_inside: Tokenizer = .{ .source = "<a x=\"1\"" };
+    _ = try ends_inside.next(&diagnostic);
+    _ = try ends_inside.next(&diagnostic);
+    try std.testing.expectError(error.InvalidSyntax, ends_inside.next(&diagnostic));
+
+    var not_a_tag: Tokenizer = .{ .source = "< a>" };
+    try std.testing.expectError(error.InvalidSyntax, not_a_tag.next(&diagnostic));
+}

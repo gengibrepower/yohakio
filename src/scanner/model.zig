@@ -1,4 +1,7 @@
 const std = @import("std");
+const xml = @import("xml.zig");
+
+pub const Diagnostic = xml.Diagnostic;
 
 pub const Protocol = struct {
     name: []const u8,
@@ -8,7 +11,7 @@ pub const Protocol = struct {
 pub const WaylandInterface = struct {
     name: []const u8,
     version: u32,
-    req: []const Message,
+    requests: []const Message,
     events: []const Message,
     enums: []const WaylandEnum,
 };
@@ -52,10 +55,6 @@ pub const Entry = struct {
     value: u32,
 };
 
-pub const Diagnostic = struct {
-    line: u32 = 0,
-};
-
 pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diagnostic) !Protocol {
     var parser: Parser = .{
         .allocator = allocator,
@@ -76,7 +75,7 @@ pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diag
 }
 
 const Head = struct {
-    attributes: []const Attribute,
+    attributes: []const xml.Attribute,
     has_children: bool,
 };
 
@@ -93,7 +92,7 @@ const ChildNames = enum {
 
 const Parser = struct {
     allocator: std.mem.Allocator,
-    tokenizer: Tokenizer,
+    tokenizer: xml.Tokenizer,
     diagnostic: *Diagnostic,
 
     fn protocol(self: *Parser) !Protocol {
@@ -143,7 +142,7 @@ const Parser = struct {
         return .{
             .name = name,
             .version = version_number,
-            .req = try requests.toOwnedSlice(self.allocator),
+            .requests = try requests.toOwnedSlice(self.allocator),
             .events = try events.toOwnedSlice(self.allocator),
             .enums = try wayland_enums.toOwnedSlice(self.allocator),
         };
@@ -260,7 +259,7 @@ const Parser = struct {
     }
 
     fn head(self: *Parser) !Head {
-        var attributes: std.ArrayList(Attribute) = (.empty);
+        var attributes: std.ArrayList(xml.Attribute) = (.empty);
         while (try self.next()) |token| {
             switch (token) {
                 .attribute => |attribute| {
@@ -292,7 +291,7 @@ const Parser = struct {
         if (!std.mem.eql(u8, opened, closed)) return self.fail();
     }
 
-    fn required(self: *Parser, attributes: []const Attribute, key: []const u8) ![]const u8 {
+    fn required(self: *Parser, attributes: []const xml.Attribute, key: []const u8) ![]const u8 {
         return optional(attributes, key) orelse self.fail();
     }
 
@@ -300,159 +299,18 @@ const Parser = struct {
         return std.fmt.parseInt(u32, text, 0) catch self.fail();
     }
 
-    fn next(self: *Parser) !?Token {
+    fn next(self: *Parser) !?xml.Token {
         return self.tokenizer.next(self.diagnostic);
     }
 
     fn fail(self: *Parser) error{InvalidSyntax} {
-        return failAt(self.tokenizer.line, self.diagnostic);
-    }
-};
-
-const Token = union(enum) {
-    open_tag: []const u8,
-    attribute: Attribute,
-    close_tag,
-    self_closed_tag,
-    end_tag: []const u8,
-};
-
-const Attribute = struct {
-    key: []const u8,
-    value: []const u8,
-};
-
-const Tokenizer = struct {
-    source: []const u8,
-    index: usize = 0,
-    line: u32 = 1,
-    inside_tag: bool = false,
-
-    fn next(self: *Tokenizer, diagnostic: *Diagnostic) !?Token {
-        if (self.inside_tag) {
-            self.skipSpaces();
-            const c = self.peek(0) orelse return failAt(self.line, diagnostic);
-            switch (c) {
-                '>' => {
-                    self.index += 1;
-                    self.inside_tag = false;
-                    return .close_tag;
-                },
-                '/' => {
-                    self.index += 1;
-                    try self.expect('>', diagnostic);
-                    self.inside_tag = false;
-                    return .self_closed_tag;
-                },
-                'a'...'z', 'A'...'Z' => {
-                    const key = self.takeWhile(isWordChar);
-                    try self.expect('=', diagnostic);
-                    try self.expect('"', diagnostic);
-                    const value_len = std.mem.indexOfScalar(u8, self.rest(), '"') orelse return failAt(self.line, diagnostic);
-                    const value = self.rest()[0..value_len];
-                    self.line += @intCast(std.mem.count(u8, value, "\n"));
-                    self.index += value_len;
-                    try self.expect('"', diagnostic);
-                    return .{ .attribute = .{ .key = key, .value = value } };
-                },
-                else => return failAt(self.line, diagnostic),
-            }
-        } else {
-            while (true) {
-                if (try self.skipBlocked("<!--", "-->", diagnostic)) continue;
-                if (try self.skipBlocked("<?", "?>", diagnostic)) continue;
-                const c = self.peek(0) orelse return null;
-                if (c != '<') {
-                    self.skipUntil('<');
-                    continue;
-                }
-                break;
-            }
-            if (self.peek(1) == '/') {
-                self.index += 2;
-                const name = self.takeWhile(isWordChar);
-                if (name.len == 0) return failAt(self.line, diagnostic);
-                try self.expect('>', diagnostic);
-                return .{ .end_tag = name };
-            } else {
-                self.index += 1;
-                if (!self.startsWithIdentifier()) return failAt(self.line, diagnostic);
-                const name = self.takeWhile(isWordChar);
-                if (name.len == 0) return failAt(self.line, diagnostic);
-                self.inside_tag = true;
-                return .{ .open_tag = name };
-            }
-        }
-    }
-
-    fn takeWhile(self: *Tokenizer, comptime keep: fn (u8) bool) []const u8 {
-        const start = self.index;
-        while (self.peek(0)) |c| {
-            if (!keep(c)) break;
-            self.index += 1;
-        }
-        return self.source[start..self.index];
-    }
-
-    fn expect(self: *Tokenizer, wanted: u8, diagnostic: *Diagnostic) !void {
-        if (self.peek(0) != wanted) return failAt(self.line, diagnostic);
-        self.index += 1;
-    }
-
-    fn startsWithIdentifier(self: *const Tokenizer) bool {
-        if (self.peek(0)) |c| {
-            return switch (c) {
-                'a'...'z', 'A'...'Z', '_' => true,
-                else => false,
-            };
-        }
-        return false;
-    }
-
-    fn skipSpaces(self: *Tokenizer) void {
-        while (self.peek(0)) |c| {
-            switch (c) {
-                '\n' => {
-                    self.index += 1;
-                    self.line += 1;
-                },
-                ' ', '\t', '\r' => self.index += 1,
-                else => return,
-            }
-        }
-    }
-
-    fn skipBlocked(self: *Tokenizer, open: []const u8, close: []const u8, diagnostic: *Diagnostic) !bool {
-        if (!std.mem.startsWith(u8, self.rest(), open)) return false;
-        const start_line = self.line;
-        const end = std.mem.indexOf(u8, self.rest(), close) orelse return failAt(start_line, diagnostic);
-        const block = self.rest()[0 .. end + close.len];
-        self.line += @intCast(std.mem.count(u8, block, "\n"));
-        self.index += block.len;
-        return true;
-    }
-
-    fn skipUntil(self: *Tokenizer, stop: u8) void {
-        const skipped_len = std.mem.indexOfScalar(u8, self.rest(), stop) orelse self.rest().len;
-        const skipped = self.rest()[0..skipped_len];
-        self.line += @intCast(std.mem.count(u8, skipped, "\n"));
-        self.index += skipped_len;
-    }
-
-    fn rest(self: *const Tokenizer) []const u8 {
-        return self.source[self.index..];
-    }
-
-    fn peek(self: *const Tokenizer, offset: usize) ?u8 {
-        const at = self.index + offset;
-        if (at >= self.source.len) return null;
-        return self.source[at];
+        return xml.failAt(self.tokenizer.line, self.diagnostic);
     }
 };
 
 fn resolveEnums(protocol: Protocol, diagnostic: *Diagnostic) !void {
     for (protocol.wayland_interfaces) |owner| {
-        try resolveMessages(owner.req, owner.name, protocol, diagnostic);
+        try resolveMessages(owner.requests, owner.name, protocol, diagnostic);
         try resolveMessages(owner.events, owner.name, protocol, diagnostic);
     }
 }
@@ -467,7 +325,7 @@ fn resolveMessages(message_list: []const Message, owner_name: []const u8, protoc
                 interface_name = raw_enum_name[0..dot_pos];
                 enum_name = raw_enum_name[dot_pos + 1 ..];
             }
-            arg.arg_enum = findEnum(interface_name, enum_name, protocol) orelse return failAt(arg.line, diagnostic);
+            arg.arg_enum = findEnum(interface_name, enum_name, protocol) orelse return xml.failAt(arg.line, diagnostic);
         }
     }
 }
@@ -482,68 +340,9 @@ fn findEnum(interface_name: []const u8, enum_name: []const u8, protocol: Protoco
     return null;
 }
 
-fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
-    diagnostic.line = line;
-    return error.InvalidSyntax;
-}
-
-fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
+fn optional(attributes: []const xml.Attribute, key: []const u8) ?[]const u8 {
     for (attributes) |attribute| {
         if (std.mem.eql(u8, attribute.key, key)) return attribute.value;
     }
     return null;
-}
-
-fn isWordChar(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
-}
-
-test "inside a tag" {
-    var diagnostic: Diagnostic = .{};
-    var tokenizer: Tokenizer = .{ .source = " name=\"id\" />", .inside_tag = true };
-    const first = (try tokenizer.next(&diagnostic)).?;
-    try std.testing.expectEqualStrings("name", first.attribute.key);
-    try std.testing.expectEqualStrings("id", first.attribute.value);
-    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
-}
-
-test "outside a tag" {
-    var diagnostic: Diagnostic = .{};
-    var tokenizer: Tokenizer = .{ .source = "<?xml version=\"1.0\"?>\n<!-- note -->\n<a x=\"1\">text\n</a>\n" };
-    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.open_tag);
-    try std.testing.expectEqualStrings("x", (try tokenizer.next(&diagnostic)).?.attribute.key);
-    try std.testing.expectEqual(.close_tag, (try tokenizer.next(&diagnostic)).?);
-    try std.testing.expectEqualStrings("a", (try tokenizer.next(&diagnostic)).?.end_tag);
-    try std.testing.expectEqual(4, tokenizer.line);
-    try std.testing.expectEqual(null, try tokenizer.next(&diagnostic));
-}
-
-test "a tag split across lines" {
-    var diagnostic: Diagnostic = .{};
-    var tokenizer: Tokenizer = .{ .source = "<arg name=\"x\"\n\ttype=\"int\"\n/>" };
-    try std.testing.expectEqualStrings("arg", (try tokenizer.next(&diagnostic)).?.open_tag);
-    try std.testing.expectEqualStrings("name", (try tokenizer.next(&diagnostic)).?.attribute.key);
-    try std.testing.expectEqualStrings("type", (try tokenizer.next(&diagnostic)).?.attribute.key);
-    try std.testing.expectEqual(.self_closed_tag, (try tokenizer.next(&diagnostic)).?);
-    try std.testing.expectEqual(3, tokenizer.line);
-}
-
-test "errors carry the line" {
-    var diagnostic: Diagnostic = .{};
-    var unquoted: Tokenizer = .{ .source = "<a\nx=1>" };
-    _ = try unquoted.next(&diagnostic);
-    try std.testing.expectError(error.InvalidSyntax, unquoted.next(&diagnostic));
-    try std.testing.expectEqual(2, diagnostic.line);
-
-    var open_comment: Tokenizer = .{ .source = "\n<!-- never closed\n\n" };
-    try std.testing.expectError(error.InvalidSyntax, open_comment.next(&diagnostic));
-    try std.testing.expectEqual(2, diagnostic.line);
-
-    var ends_inside: Tokenizer = .{ .source = "<a x=\"1\"" };
-    _ = try ends_inside.next(&diagnostic);
-    _ = try ends_inside.next(&diagnostic);
-    try std.testing.expectError(error.InvalidSyntax, ends_inside.next(&diagnostic));
-
-    var not_a_tag: Tokenizer = .{ .source = "< a>" };
-    try std.testing.expectError(error.InvalidSyntax, not_a_tag.next(&diagnostic));
 }
