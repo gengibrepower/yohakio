@@ -363,6 +363,31 @@ test "skips the xml declaration, comments, copyright and description" {
     try std.testing.expectEqual(0, p.wayland_interfaces[0].req[0].args.len);
 }
 
+test "skips a description inside an enum entry" {
+    var t = Fixture.init();
+    defer t.deinit();
+    const p = try t.run(
+        \\<protocol name="test">
+        \\  <interface name="a" version="1">
+        \\    <enum name="constraint_adjustment" bitfield="true">
+        \\      <entry name="none" value="0">
+        \\        <description summary="don't move the child surface when constrained">
+        \\          Don't alter the surface position.
+        \\        </description>
+        \\      </entry>
+        \\      <entry name="slide_x" value="1"/>
+        \\    </enum>
+        \\  </interface>
+        \\</protocol>
+    );
+    const entries = p.wayland_interfaces[0].enums[0].entries;
+    try std.testing.expectEqual(2, entries.len);
+    try std.testing.expectEqualStrings("none", entries[0].name);
+    try std.testing.expectEqual(0, entries[0].value);
+    try std.testing.expectEqualStrings("slide_x", entries[1].name);
+    try std.testing.expectEqual(1, entries[1].value);
+}
+
 test "accepts a tag split across lines" {
     var t = Fixture.init();
     defer t.deinit();

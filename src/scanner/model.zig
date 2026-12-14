@@ -232,7 +232,15 @@ const Parser = struct {
 
     fn entry(self: *Parser) !Entry {
         const entry_head = try self.head();
-        if (entry_head.has_children) return self.fail();
+        if (entry_head.has_children) {
+            while (try self.childKind("entry")) |child| {
+                const child_entry = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
+                switch (child_entry) {
+                    .description => try self.skip("description"),
+                    else => return self.fail(),
+                }
+            }
+        }
         const name = try self.required(entry_head.attributes, "name");
         const value = try self.required(entry_head.attributes, "value");
         const value_number = try self.number(value);
