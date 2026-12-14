@@ -27,6 +27,7 @@ pub const WaylandArg = struct {
     arg_enum_name: ?[]const u8 = null,
     allow_null: bool = false,
     arg_enum: ?*const WaylandEnum = null,
+    line: u32,
 };
 
 pub const ArgTypes = enum {
@@ -70,6 +71,7 @@ pub fn parse(allocator: std.mem.Allocator, source: []const u8, diagnostic: *Diag
     }
     const protocol: Protocol = try parser.protocol();
     if (try parser.next() != null) return parser.fail();
+    try resolveEnums(protocol, diagnostic);
     return protocol;
 }
 
@@ -173,6 +175,7 @@ const Parser = struct {
     }
 
     fn arg(self: *Parser, arg_list: *std.ArrayList(WaylandArg)) !void {
+        const line = self.tokenizer.line;
         const arg_head = try self.head();
         if (arg_head.has_children) return self.fail();
         const name = try self.required(arg_head.attributes, "name");
@@ -186,10 +189,12 @@ const Parser = struct {
             try arg_list.append(self.allocator, .{
                 .name = "interface",
                 .type = .string,
+                .line = line,
             });
             try arg_list.append(self.allocator, .{
                 .name = "version",
                 .type = .uint,
+                .line = line,
             });
         }
         try arg_list.append(self.allocator, .{
@@ -198,6 +203,7 @@ const Parser = struct {
             .interface = arg_interface,
             .allow_null = allow_null,
             .arg_enum_name = arg_enum_name,
+            .line = line,
         });
     }
 
@@ -436,6 +442,43 @@ const Tokenizer = struct {
     }
 };
 
+fn resolveEnums(protocol: Protocol, diagnostic: *Diagnostic) !void {
+    for (protocol.wayland_interfaces) |owner| {
+        try resolveMessages(owner.req, owner.name, protocol, diagnostic);
+        try resolveMessages(owner.events, owner.name, protocol, diagnostic);
+    }
+}
+
+fn resolveMessages(message_list: []const Message, owner_name: []const u8, protocol: Protocol, diagnostic: *Diagnostic) !void {
+    for (message_list) |message| {
+        for (message.args) |*arg| {
+            const raw_enum_name = arg.arg_enum_name orelse continue;
+            var interface_name = owner_name;
+            var enum_name = raw_enum_name;
+            if (std.mem.indexOfScalar(u8, raw_enum_name, '.')) |dot_pos| {
+                interface_name = raw_enum_name[0..dot_pos];
+                enum_name = raw_enum_name[dot_pos + 1 ..];
+            }
+            arg.arg_enum = findEnum(interface_name, enum_name, protocol) orelse return failAt(arg.line, diagnostic);
+        }
+    }
+}
+
+fn findEnum(interface_name: []const u8, enum_name: []const u8, protocol: Protocol) ?*const WaylandEnum {
+    for (protocol.wayland_interfaces) |candidate| {
+        if (!std.mem.eql(u8, candidate.name, interface_name)) continue;
+        for (candidate.enums) |*e| {
+            if (std.mem.eql(u8, e.name, enum_name)) return e;
+        }
+    }
+    return null;
+}
+
+fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
+    diagnostic.line = line;
+    return error.InvalidSyntax;
+}
+
 fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
     for (attributes) |attribute| {
         if (std.mem.eql(u8, attribute.key, key)) return attribute.value;
@@ -445,11 +488,6 @@ fn optional(attributes: []const Attribute, key: []const u8) ?[]const u8 {
 
 fn isWordChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == '-';
-}
-
-fn failAt(line: u32, diagnostic: *Diagnostic) error{InvalidSyntax} {
-    diagnostic.line = line;
-    return error.InvalidSyntax;
 }
 
 test "inside a tag" {
