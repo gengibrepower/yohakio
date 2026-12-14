@@ -84,6 +84,7 @@ const ChildNames = enum {
     event,
     @"enum",
     arg,
+    entry,
     description,
     copyright,
 };
@@ -102,6 +103,8 @@ const Parser = struct {
                 const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
                 switch (child_enum) {
                     .interface => try interfaces.append(self.allocator, try self.interface()),
+                    .description => try self.skip("description"),
+                    .copyright => try self.skip("copyright"),
                     else => return self.fail(),
                 }
             }
@@ -126,11 +129,12 @@ const Parser = struct {
                 switch (child_enum) {
                     .request => try requests.append(self.allocator, try self.messages("request")),
                     .event => try events.append(self.allocator, try self.messages("event")),
-                    .@"enum" => return self.fail(),
-                    .copyright => return self.fail(),
+                    .@"enum" => try wayland_enums.append(self.allocator, try self.waylandEnums()),
                     .interface => return self.fail(),
                     .arg => return self.fail(),
-                    .description => return self.fail(),
+                    .entry => return self.fail(),
+                    .description => try self.skip("description"),
+                    .copyright => try self.skip("copyright"),
                 }
             }
         }
@@ -155,7 +159,7 @@ const Parser = struct {
                 const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
                 switch (child_enum) {
                     .arg => try self.arg(&args),
-                    .description => return self.fail(),
+                    .description => try self.skip("description"),
                     else => return self.fail(),
                 }
             }
@@ -195,6 +199,50 @@ const Parser = struct {
             .allow_null = allow_null,
             .arg_enum_name = arg_enum_name,
         });
+    }
+
+    fn waylandEnums(self: *Parser) !WaylandEnum {
+        const enum_head = try self.head();
+        const name = try self.required(enum_head.attributes, "name");
+        const enum_bitfield: ?[]const u8 = optional(enum_head.attributes, "bitfield");
+        const bitfield = if (enum_bitfield) |text| std.mem.eql(u8, text, "true") else false;
+        var entries: std.ArrayList(Entry) = (.empty);
+        if (enum_head.has_children) {
+            while (try self.childKind("enum")) |child| {
+                const child_enum = std.meta.stringToEnum(ChildNames, child) orelse return self.fail();
+                switch (child_enum) {
+                    .entry => try entries.append(self.allocator, try self.entry()),
+                    .description => try self.skip("description"),
+                    else => return self.fail(),
+                }
+            }
+        }
+        return .{
+            .name = name,
+            .bitfield = bitfield,
+            .entries = try entries.toOwnedSlice(self.allocator),
+        };
+    }
+
+    fn entry(self: *Parser) !Entry {
+        const entry_head = try self.head();
+        if (entry_head.has_children) return self.fail();
+        const name = try self.required(entry_head.attributes, "name");
+        const value = try self.required(entry_head.attributes, "value");
+        const value_number = try self.number(value);
+        return .{
+            .name = name,
+            .value = value_number,
+        };
+    }
+
+    fn skip(self: *Parser, tag: []const u8) !void {
+        const skip_head = try self.head();
+        if (skip_head.has_children) {
+            while (try self.childKind(tag)) |child| {
+                try self.skip(child);
+            }
+        }
     }
 
     fn head(self: *Parser) !Head {
