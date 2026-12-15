@@ -48,6 +48,7 @@ pub const WaylandEnum = struct {
     name: []const u8,
     bitfield: bool,
     entries: []const Entry,
+    interface_name: []const u8,
 };
 
 pub const Entry = struct {
@@ -130,7 +131,7 @@ const Parser = struct {
                 switch (child_enum) {
                     .request => try requests.append(self.allocator, try self.messages("request")),
                     .event => try events.append(self.allocator, try self.messages("event")),
-                    .@"enum" => try wayland_enums.append(self.allocator, try self.waylandEnums()),
+                    .@"enum" => try wayland_enums.append(self.allocator, try self.waylandEnum(name)),
                     .interface => return self.fail(),
                     .arg => return self.fail(),
                     .entry => return self.fail(),
@@ -206,7 +207,7 @@ const Parser = struct {
         });
     }
 
-    fn waylandEnums(self: *Parser) !WaylandEnum {
+    fn waylandEnum(self: *Parser, interface_name: []const u8) !WaylandEnum {
         const enum_head = try self.head();
         const name = try self.required(enum_head.attributes, "name");
         const enum_bitfield: ?[]const u8 = optional(enum_head.attributes, "bitfield");
@@ -226,6 +227,7 @@ const Parser = struct {
             .name = name,
             .bitfield = bitfield,
             .entries = try entries.toOwnedSlice(self.allocator),
+            .interface_name = interface_name,
         };
     }
 
