@@ -302,6 +302,32 @@ test "resolves interface.enum declared in an interface further down the file" {
     try std.testing.expectEqual(&shm.enums[1], e);
 }
 
+test "a resolved enum knows the interface that declares it" {
+    var t = Fixture.init();
+    defer t.deinit();
+    const p = try t.run(
+        \\<protocol name="test">
+        \\  <interface name="wl_surface" version="1">
+        \\    <request name="set_buffer_transform">
+        \\      <arg name="transform" type="int" enum="wl_output.transform"/>
+        \\      <arg name="mode" type="uint" enum="mode"/>
+        \\    </request>
+        \\    <enum name="mode"><entry name="normal" value="0"/></enum>
+        \\  </interface>
+        \\  <interface name="wl_output" version="1">
+        \\    <enum name="transform"><entry name="normal" value="0"/></enum>
+        \\  </interface>
+        \\</protocol>
+    );
+    const args = p.wayland_interfaces[0].requests[0].args;
+    const foreign = args[0].arg_enum orelse return error.TestEnumNotResolved;
+    try std.testing.expectEqualStrings("wl_output", foreign.interface_name);
+    try std.testing.expectEqualStrings("transform", foreign.name);
+    const local = args[1].arg_enum orelse return error.TestEnumNotResolved;
+    try std.testing.expectEqualStrings("wl_surface", local.interface_name);
+    try std.testing.expectEqualStrings("mode", local.name);
+}
+
 test "resolves enums in event arguments too" {
     var t = Fixture.init();
     defer t.deinit();
